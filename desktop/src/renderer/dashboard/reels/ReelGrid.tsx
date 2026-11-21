@@ -1,3 +1,4 @@
+import { memo, useMemo, useRef } from 'react';
 import { Check, Image as ImageIcon } from 'lucide-react';
 import {
   ContextMenu,
@@ -27,51 +28,86 @@ type Props = {
   onRemove: (ids: string[]) => void;
 };
 
-/** A profile-style grid of square tiles, newest saved first. */
-export function ReelGrid({ reels, categories, selected, selecting, onOpen, onSelectClick, onMove, onOpenExternal, onRemove }: Props) {
-  // Acting on a tile that is part of the selection acts on the whole selection.
-  const targets = (r: Reel) => (selected.has(r.id) ? [...selected] : [r.id]);
+type Actions = Omit<Props, 'reels' | 'categories' | 'selected' | 'selecting'> & { targets: (r: Reel) => string[] };
+
+/**
+ * A profile-style grid of square tiles, newest saved first. Tiles are memoised over one stable set of actions,
+ * so a thumbnail landing (one every few seconds after an import) re-renders only its own tile.
+ */
+export function ReelGrid({ reels, categories, selected, selecting, ...handlers }: Props) {
+  const latest = useRef({ ...handlers, selected });
+  latest.current = { ...handlers, selected };
+  const actions = useMemo<Actions>(
+    () => ({
+      onOpen: (r) => latest.current.onOpen(r),
+      onSelectClick: (r, e) => latest.current.onSelectClick(r, e),
+      onMove: (ids, categoryId) => latest.current.onMove(ids, categoryId),
+      onOpenExternal: (r) => latest.current.onOpenExternal(r),
+      onRemove: (ids) => latest.current.onRemove(ids),
+      // Acting on a tile that is part of the selection acts on the whole selection.
+      targets: (r) => (latest.current.selected.has(r.id) ? [...latest.current.selected] : [r.id]),
+    }),
+    [],
+  );
   return (
     <div data-testid="reel-grid" className="grid grid-cols-2 gap-1 sm:grid-cols-3">
       {reels.map((r) => (
-        <ContextMenu key={r.id}>
-          <ContextMenuTrigger asChild>
-            <ReelTile
-              reel={r}
-              selected={selected.has(r.id)}
-              selecting={selecting}
-              onClick={(e) => (selecting || e.ctrlKey || e.metaKey || e.shiftKey ? onSelectClick(r, e) : onOpen(r))}
-              onDragStart={(e) => {
-                const ids = targets(r);
-                setDragging({ kind: 'reels', ids });
-                e.dataTransfer.setData(REELS_MIME, ids.join(','));
-                e.dataTransfer.effectAllowed = 'move';
-                setCountDragImage(e, ids.length, 'reels');
-              }}
-            />
-          </ContextMenuTrigger>
-          <ContextMenuContent>
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>Move to</ContextMenuSubTrigger>
-              <ContextMenuSubContent>
-                {categories.map((c) => (
-                  <ContextMenuItem key={c.id} disabled={c.id === r.categoryId && !selected.has(r.id)} onSelect={() => onMove(targets(r), c.id)}>
-                    {c.name}
-                  </ContextMenuItem>
-                ))}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-            <ContextMenuItem onSelect={() => onOpenExternal(r)}>Open on Instagram</ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem className="text-destructive" onSelect={() => onRemove(targets(r))}>
-              Remove from app
-            </ContextMenuItem>
-          </ContextMenuContent>
-        </ContextMenu>
+        <GridItem key={r.id} reel={r} categories={categories} selected={selected.has(r.id)} selecting={selecting} actions={actions} />
       ))}
     </div>
   );
 }
+
+const GridItem = memo(function GridItem({
+  reel: r,
+  categories,
+  selected,
+  selecting,
+  actions,
+}: {
+  reel: Reel;
+  categories: ReelCategory[];
+  selected: boolean;
+  selecting: boolean;
+  actions: Actions;
+}) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <ReelTile
+          reel={r}
+          selected={selected}
+          selecting={selecting}
+          onClick={(e) => (selecting || e.ctrlKey || e.metaKey || e.shiftKey ? actions.onSelectClick(r, e) : actions.onOpen(r))}
+          onDragStart={(e) => {
+            const ids = actions.targets(r);
+            setDragging({ kind: 'reels', ids });
+            e.dataTransfer.setData(REELS_MIME, ids.join(','));
+            e.dataTransfer.effectAllowed = 'move';
+            setCountDragImage(e, ids.length, 'reels');
+          }}
+        />
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>Move to</ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            {categories.map((c) => (
+              <ContextMenuItem key={c.id} disabled={c.id === r.categoryId && !selected} onSelect={() => actions.onMove(actions.targets(r), c.id)}>
+                {c.name}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuItem onSelect={() => actions.onOpenExternal(r)}>Open on Instagram</ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem className="text-destructive" onSelect={() => actions.onRemove(actions.targets(r))}>
+          Remove from app
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+});
 
 const firstLine = (s: string) => s.split('\n').find((l) => l.trim())?.trim() ?? '';
 
