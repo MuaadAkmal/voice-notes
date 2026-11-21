@@ -78,3 +78,40 @@ test('the Reels tab imports an export, adds a category and plays a reel', async 
   await d.keyboard.press('Escape');
   await d.screenshot({ path: '.superpowers/shots/reels.png' });
 });
+
+test('selecting many reels moves them together; Esc ends selecting', async () => {
+  t = await launch();
+  const d = t.dashboard;
+  const zip = exportZip();
+  await t.app.evaluate((_e, p) => {
+    const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
+    h.reels.importFile(p);
+  }, zip);
+  await d.getByRole('button', { name: /^Reels/ }).click();
+  await d.getByRole('button', { name: 'Import export' }).first().click();
+  await expect(d.getByTestId('reel-tile')).toHaveCount(6);
+
+  // Into a new category straight from the bar.
+  await d.getByRole('button', { name: 'Select', exact: true }).click();
+  const tiles = d.getByTestId('reel-tile');
+  await tiles.nth(0).click();
+  await tiles.nth(2).click({ modifiers: ['Shift'] });
+  const bar = d.getByTestId('reel-selection-bar');
+  await expect(bar).toContainText('3 selected');
+  await d.screenshot({ path: '.superpowers/shots/reels-selecting.png' });
+  await bar.getByRole('button', { name: 'Move to…' }).click();
+  await d.getByRole('menuitem', { name: 'New category…' }).click();
+  await d.getByRole('textbox', { name: 'Category name' }).fill('Sport');
+  await d.getByRole('button', { name: 'Add and move' }).click();
+  await expect(d.getByRole('tab', { name: /^Sport/ })).toContainText('3');
+  await expect(d.getByRole('tab', { name: /^Other/ })).toContainText('3');
+  await expect(bar).toHaveCount(0);
+
+  // Ctrl-click starts selecting too; Esc clears it without moving anything.
+  await d.getByRole('tab', { name: /^All/ }).click();
+  await tiles.nth(4).click({ modifiers: ['Control'] });
+  await expect(bar).toContainText('1 selected');
+  await d.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+  await expect(d.getByRole('tab', { name: /^Other/ })).toContainText('3');
+});

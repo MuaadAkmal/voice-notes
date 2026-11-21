@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Plus, Search } from 'lucide-react';
+import { CheckSquare, Download, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Reel, ReelCategory, Settings } from '../../../shared/channels';
 import { cleanIpcError } from '../../../shared/format';
+import { rangeSelect, toggle } from '../../../shared/reels/selection';
 import { filterReels, importSummaryText } from '../../../shared/reels/view';
+import { onDropped } from '../dnd';
 import { Avatar } from '../Avatar';
 import { useConfirm } from '../ConfirmDialog';
 import { useToast } from '../Toast';
@@ -14,12 +16,14 @@ import { CategoryDialog, type CategoryDraft } from './CategoryDialog';
 import { CategoryTabs } from './CategoryTabs';
 import { ReelGrid } from './ReelGrid';
 import { ReelPlayer } from './ReelPlayer';
+import { SelectionBar } from './SelectionBar';
 import { useReels } from './useReels';
 
 const api = window.dashboardApi;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-type Editing = { mode: 'new' } | { mode: 'edit'; category: ReelCategory } | null;
+/** 'move-new': a new category the selection moves into once it exists. */
+type Editing = { mode: 'new' } | { mode: 'move-new' } | { mode: 'edit'; category: ReelCategory } | null;
 
 /** Saved Instagram reels from the user's export, in their own categories, laid out like a profile. */
 export function ReelsPage() {
@@ -35,12 +39,32 @@ export function ReelsPage() {
   const [importing, setImporting] = useState(false);
   const [offer, setOffer] = useState<string[]>([]);
   const [explainPlan, setExplainPlan] = useState(false);
+  // Selection mode: tiles toggle instead of playing; Shift-click ranges from the last one clicked.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const endSelection = () => {
+    setSelecting(false);
+    setSelected(new Set());
+    setAnchor(null);
+  };
 
   useEffect(() => {
     const load = () => api.getSettings().then(setSettings);
     load();
     return api.onSettingsChanged(load);
   }, []);
+  // Esc leaves selection mode (unless a dialog is taking it); a drop onto a tab ends it too.
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('[role="dialog"]') && endSelection();
+    window.addEventListener('keydown', onKey);
+    const off = onDropped(endSelection);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      off();
+    };
+  }, [selecting]);
   // A deleted category's tab can't stay open.
   useEffect(() => {
     if (tab !== 'all' && categories.length && !categories.some((c) => c.id === tab)) setTab('all');
@@ -64,20 +88,34 @@ export function ReelsPage() {
       setImporting(false);
     }
   };
-  const move = (ids: string[], categoryId: string) => api.reelsMove(ids, categoryId).catch(fail);
+  const move = (ids: string[], categoryId: string) => {
+    if (ids.some((id) => selected.has(id))) endSelection();
+    return api.reelsMove(ids, categoryId).catch(fail);
+  };
+  const selectClick = (r: Reel, e: React.MouseEvent) => {
+    setSelecting(true);
+    setSelected((sel) => (e.shiftKey ? rangeSelect(shown.map((x) => x.id), anchor, r.id, sel) : toggle(sel, r.id)));
+    setAnchor(r.id);
+  };
   const remove = async (ids: string[]) => {
     const ok = await confirm({
       title: ids.length === 1 ? 'Remove this reel from the app?' : `Remove ${ids.length} reels from the app?`,
       description: 'They stay saved on Instagram. Importing again won\'t bring them back.',
       confirmLabel: 'Remove',
     });
-    if (ok) await api.reelsRemove(ids).catch(fail);
+    if (!ok) return;
+    if (ids.some((id) => selected.has(id))) endSelection();
+    await api.reelsRemove(ids).catch(fail);
   };
   const openExternal = (r: Reel) => api.openExternal(r.url).catch(fail);
   const saveCategory = async (draft: CategoryDraft) => {
     try {
       if (editing?.mode === 'edit') await api.reelsUpdateCategory(editing.category.id, draft);
-      else setTab((await api.reelsAddCategory(draft.name, draft.keywords)).id);
+      else {
+        const created = await api.reelsAddCategory(draft.name, draft.keywords);
+        if (editing?.mode === 'move-new') await move([...selected], created.id);
+        setTab(created.id);
+      }
     } catch (e) {
       fail(e);
       throw e;
@@ -123,6 +161,12 @@ export function ReelsPage() {
               <Plus className="h-4 w-4" />
               Category
             </Button>
+            {reels.length > 0 && !selecting && (
+              <Button size="sm" variant="outline" onClick={() => setSelecting(true)}>
+                <CheckSquare className="h-4 w-4" />
+                Select
+              </Button>
+            )}
             <AutoSortSwitch
               allowed={autoSortAllowed}
               on={settings.reelsAutoSort}
@@ -166,10 +210,10 @@ export function ReelsPage() {
               <ReelGrid
                 reels={shown}
                 categories={categories}
-                selected={new Set()}
-                selecting={false}
+                selected={selected}
+                selecting={selecting}
                 onOpen={(r) => setPlaying(r.id)}
-                onSelectClick={(r) => setPlaying(r.id)}
+                onSelectClick={selectClick}
                 onMove={move}
                 onOpenExternal={openExternal}
                 onRemove={remove}
@@ -178,6 +222,17 @@ export function ReelsPage() {
               <p className="py-16 text-center text-sm text-muted-foreground">{query ? 'No reels match.' : 'No reels here yet.'}</p>
             )}
           </div>
+          {selecting && (
+            <SelectionBar
+              count={selected.size}
+              categories={categories}
+              onMove={(categoryId) => move([...selected], categoryId)}
+              onNewCategory={() => setEditing({ mode: 'move-new' })}
+              onRemove={() => remove([...selected])}
+              onSelectAll={() => setSelected((sel) => new Set([...sel, ...shown.map((r) => r.id)]))}
+              onCancel={endSelection}
+            />
+          )}
         </>
       )}
 
@@ -194,9 +249,9 @@ export function ReelsPage() {
       />
       <CategoryDialog
         open={editing !== null}
-        title={editing?.mode === 'edit' ? `Edit ${editing.category.name}` : 'New category'}
+        title={editing?.mode === 'edit' ? `Edit ${editing.category.name}` : editing?.mode === 'move-new' ? `Move ${plural(selected.size, 'reel')} to a new category` : 'New category'}
         initial={editing?.mode === 'edit' ? editing.category : undefined}
-        submitLabel={editing?.mode === 'edit' ? 'Save' : 'Add category'}
+        submitLabel={editing?.mode === 'edit' ? 'Save' : editing?.mode === 'move-new' ? 'Add and move' : 'Add category'}
         onSubmit={saveCategory}
         onClose={() => setEditing(null)}
       />
