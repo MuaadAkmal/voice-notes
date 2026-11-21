@@ -27,9 +27,9 @@ const READ_PAGE = `(() => {
 
 type Page = { poster: string | null; video: boolean; gone: boolean };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Chromium's error name from a rejected load or fetch (`code`, or "net::ERR_…" in the message). */
-const netError = (e: unknown): string | undefined =>
+export const netError =(e: unknown): string | undefined =>
   (e as { code?: string })?.code ?? /ERR_[A-Z_]+/.exec(String((e as Error)?.message ?? ''))?.[0];
 const failed = (code: string | undefined): PosterResult =>
   !net.isOnline() || loadFailure(code) === 'offline' ? { kind: 'offline' } : { kind: 'retry' };
@@ -44,8 +44,18 @@ function toTile(bytes: Buffer): Buffer | null {
   return square.resize({ width: SIZE, height: SIZE, quality: 'good' }).toJPEG(80);
 }
 
-/** Loads each reel's public embed page in one hidden window and saves its poster image. */
-export function createPosterSource(): PosterSource & { close(): void } {
+export type EmbedWindow = {
+  /** The window, made again if it was closed. */
+  window(): BrowserWindow;
+  /** null when the page loaded, else Chromium's error name ('timeout' for our own limit). */
+  load(url: string): Promise<string | undefined | null>;
+  /** The HTTP status of the last load. */
+  status(): number;
+  close(): void;
+};
+
+/** One hidden, muted window in the in-memory partition that may only show Instagram's pages. */
+export function hiddenEmbedWindow(): EmbedWindow {
   const ses = session.fromPartition(PARTITION);
   // Instagram's page runs invisibly here: it gets no mic, camera, location or notifications.
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
@@ -71,16 +81,31 @@ export function createPosterSource(): PosterSource & { close(): void } {
     return win;
   };
 
-  /** null when the page loaded, else Chromium's error name ('timeout' for our own limit). */
-  const load = async (w: BrowserWindow, url: string): Promise<string | undefined | null> => {
-    status = 0;
-    const timeout = sleep(LOAD_TIMEOUT_MS).then(() => 'timeout');
-    const loaded = w.loadURL(url, { extraHeaders: 'Accept-Language: en-US\n' }).then(
-      () => null,
-      (e: unknown) => netError(e),
-    );
-    return Promise.race([loaded, timeout]);
+  return {
+    window,
+    async load(url) {
+      status = 0;
+      const timeout = sleep(LOAD_TIMEOUT_MS).then(() => 'timeout');
+      const loaded = window()
+        .loadURL(url, { extraHeaders: 'Accept-Language: en-US\n' })
+        .then(
+          () => null,
+          (e: unknown) => netError(e),
+        );
+      return Promise.race([loaded, timeout]);
+    },
+    status: () => status,
+    close() {
+      if (win && !win.isDestroyed()) win.destroy();
+      win = null;
+    },
   };
+}
+
+/** Loads each reel's public embed page in one hidden window and saves its poster image. */
+export function createPosterSource(): PosterSource & { close(): void } {
+  const ses = session.fromPartition(PARTITION);
+  const embed = hiddenEmbedWindow();
 
   const read = async (w: BrowserWindow): Promise<Page> => {
     let page: Page = { poster: null, video: false, gone: false };
@@ -100,12 +125,11 @@ export function createPosterSource(): PosterSource & { close(): void } {
   return {
     async fetch(shortcode: string): Promise<PosterResult> {
       if (!net.isOnline()) return { kind: 'offline' };
-      const w = window();
-      const error = await load(w, embedUrl(shortcode));
+      const error = await embed.load(embedUrl(shortcode));
       if (error !== null) return failed(error);
-      if (status === 429) return { kind: 'retry', rateLimited: true };
-      if (status >= 400) return { kind: 'retry' };
-      const page = await read(w);
+      if (embed.status() === 429) return { kind: 'retry', rateLimited: true };
+      if (embed.status() >= 400) return { kind: 'retry' };
+      const page = await read(embed.window());
       if (page.gone && !page.poster) return { kind: 'gone' };
       if (!page.poster || !page.poster.startsWith('https://')) return { kind: 'retry' };
       let res: Response;
@@ -120,9 +144,6 @@ export function createPosterSource(): PosterSource & { close(): void } {
       if (!tile) return { kind: 'retry' };
       return { kind: 'ok', jpeg: tile, media: page.video ? 'video' : 'image' };
     },
-    close() {
-      if (win && !win.isDestroyed()) win.destroy();
-      win = null;
-    },
+    close: () => embed.close(),
   };
 }

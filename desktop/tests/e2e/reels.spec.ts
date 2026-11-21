@@ -63,12 +63,14 @@ test('the Reels tab imports an export, adds a category and plays a reel', async 
   await expect(d.getByTestId('reel-tile')).toHaveCount(1);
   await d.getByRole('textbox', { name: 'Search reels' }).fill('');
 
-  // Open a reel: the caption and Open on Instagram are there whether or not the embed plays.
+  // Open a reel: one with no video file (licensed music) says so and offers Instagram.
   await d.getByRole('button', { name: /^@coach_a/ }).click();
   const player = d.getByTestId('reel-player');
   await expect(player).toContainText('Leg day finisher');
   await expect(player).toContainText('#fitness');
-  await player.getByRole('button', { name: 'Open on Instagram' }).click();
+  await expect(player).toContainText('only plays on Instagram');
+  await expect(player).toContainText('1 / 6');
+  await player.getByRole('button', { name: 'Open on Instagram' }).last().click();
   await expect
     .poll(() => t.app.evaluate(() => (globalThis as unknown as { __voiceNotes: { openedExternal: string[] } }).__voiceNotes.openedExternal))
     .toContain('https://www.instagram.com/reel/GYM01/');
@@ -76,7 +78,50 @@ test('the Reels tab imports an export, adds a category and plays a reel', async 
   await expect(player).toContainText('Mobility for desk workers');
   await d.screenshot({ path: '.superpowers/shots/reels-player.png' });
   await d.keyboard.press('Escape');
+  await expect(player).toHaveCount(0);
   await d.screenshot({ path: '.superpowers/shots/reels.png' });
+});
+
+test('the feed plays a reel’s video file, steps by keys and wheel, and keeps a moved reel in view', async () => {
+  t = await launch();
+  const d = t.dashboard;
+  const zip = exportZip();
+  await t.app.evaluate((_e, p) => {
+    const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
+    h.reels.importFile(p);
+    h.reels.videos.FTB01 = { kind: 'ok', url: 'https://video.test.fbcdn.net/ftb01.mp4' };
+  }, zip);
+  await d.getByRole('button', { name: /^Reels/ }).click();
+  await d.getByRole('button', { name: 'Import export' }).first().click();
+  await expect(d.getByTestId('reel-tile')).toHaveCount(6);
+  await d.evaluate(() => (window as unknown as { dashboardApi: { reelsAddCategory(n: string, k: string[]): Promise<unknown> } }).dashboardApi.reelsAddCategory('Gym', []));
+  // From the Other tab, which the reel will leave.
+  await d.getByRole('tab', { name: /^Other/ }).click();
+
+  await d.getByRole('button', { name: /^@coach_a/ }).click();
+  const player = d.getByTestId('reel-player');
+  await expect(player).toContainText('1 / 6');
+  await d.keyboard.press('ArrowDown');
+  await expect(player).toContainText('2 / 6');
+  await player.hover();
+  await d.mouse.wheel(0, 120);
+  await expect(player).toContainText('3 / 6');
+  await expect(player).toContainText('Messi free kick breakdown');
+  // A reel with a video file plays it in the app's own player.
+  await expect(player.locator('video[src="https://video.test.fbcdn.net/ftb01.mp4"]')).toHaveCount(1);
+  await d.keyboard.press('ArrowUp');
+  await expect(player).toContainText('2 / 6');
+
+  // Moving the reel being watched to another category keeps it (and the feed) where it is.
+  await player.getByRole('combobox', { name: 'Category' }).click();
+  await d.getByRole('option', { name: 'Gym' }).click();
+  await expect(player.getByRole('combobox', { name: 'Category' })).toHaveText('Gym');
+  await expect(player).toContainText('Mobility for desk workers');
+  await expect(player).toContainText('2 / 6');
+  await player.getByRole('button', { name: 'Close' }).click();
+  await expect(player).toHaveCount(0);
+  await expect(d.getByRole('tab', { name: /^Gym/ })).toContainText('1');
+  await expect(d.getByTestId('reel-tile')).toHaveCount(5);
 });
 
 test('selecting many reels moves them together; Esc ends selecting', async () => {

@@ -58,6 +58,7 @@ import {
   ReelCategoryIdOnlySchema,
   ReelIdsSchema,
   ReelMoveSchema,
+  ReelShortcodeSchema,
   ReelReorderSchema,
   ReelUpdateCategorySchema,
   PomodoroDoneSchema,
@@ -88,7 +89,7 @@ import { type FileSync, fetchFailure } from './sync/files';
 import type { LocalWhisper } from './local-whisper';
 import type { CloudAsrClient } from './transcription/cloud-client';
 import { NotSignedIn, Offline } from './sync/http-server';
-import type { CloudUsageResult, MicLevel, MicTestResult } from '../shared/channels';
+import type { CloudUsageResult, MicLevel, MicTestResult, ReelVideo } from '../shared/channels';
 import type { Secrets } from './transcription/secrets';
 import type { TranscriptionService } from './transcription/service';
 import type { WavBridge } from './transcription/wav-bridge';
@@ -273,6 +274,10 @@ type DashboardDeps = {
   pickReelsExport: () => Promise<string | null>;
   /** New reels are in: their thumbnails can start loading. */
   onReelsImported: () => void;
+  /** A reel's video link, read from its embed page (cached a while). */
+  reelVideo: (shortcode: string) => Promise<ReelVideo>;
+  /** While the reels feed is up, a covered or minimised dashboard isn't throttled, so the next reel still starts. */
+  setFeedOpen: (open: boolean) => void;
   updates: Pick<UpdateService, 'status' | 'check' | 'restart'>;
   /** A new account's first-run screen: shown while get() is true. */
   onboarding: { get(): boolean; finish(): void; testMic(deviceId: string | null): MicTestResult };
@@ -360,6 +365,8 @@ export function registerDashboardIpc(d: DashboardDeps): void {
     d.onReelsImported();
     return summary;
   });
+  handle(Ch.ReelsVideo, ReelShortcodeSchema, (shortcode) => d.reelVideo(shortcode));
+  handle(Ch.ReelsFeedOpen, z.boolean(), (open) => d.setFeedOpen(open));
   reelsEdit(Ch.ReelsSortOther, none, () => {
     if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
     return d.store.reels.sortOther();

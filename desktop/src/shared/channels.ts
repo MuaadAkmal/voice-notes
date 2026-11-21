@@ -176,6 +176,13 @@ export type Reel = {
   media: 'video' | 'image' | 'unknown';
 };
 export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number; collections: string[] };
+/** A reel's video file, read from its public embed page: `none` when Instagram only offers it on Instagram (licensed music). */
+export type ReelVideo =
+  | { kind: 'ok'; url: string }
+  | { kind: 'none' }
+  | { kind: 'gone' }
+  | { kind: 'offline' }
+  | { kind: 'error' };
 export type PomodoroAction = 'start' | 'pause' | 'resume' | 'skip' | 'stop';
 
 export type ReminderStatus = 'pending' | 'done' | 'cancelled';
@@ -343,6 +350,8 @@ export const Ch = {
   ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
   ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
   ReelsImport: 'reels:import', // → ImportSummary, or null when the picker was cancelled
+  ReelsVideo: 'reels:video', // shortcode → ReelVideo
+  ReelsFeedOpen: 'reels:feed-open', // boolean: the feed is up, so the dashboard keeps running behind other windows
   UpdatesGet: 'updates:get', // → UpdateStatus
   UpdatesCheck: 'updates:check',
   UpdatesRestart: 'updates:restart', // → 'restarting' | 'busy' | 'not-ready'

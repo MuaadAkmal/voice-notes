@@ -15,7 +15,7 @@ import { AutoSortSwitch, PlanExplainer } from './AutoSortSwitch';
 import { CategoryDialog, type CategoryDraft } from './CategoryDialog';
 import { CategoryTabs } from './CategoryTabs';
 import { ReelGrid } from './ReelGrid';
-import { ReelPlayer } from './ReelPlayer';
+import { ReelFeed } from './ReelFeed';
 import { SelectionBar } from './SelectionBar';
 import { useReels } from './useReels';
 
@@ -75,7 +75,16 @@ export function ReelsPage() {
   }, [categories, tab]);
 
   const shown = useMemo(() => filterReels(reels ?? [], tab, query), [reels, tab, query]);
-  const playingAt = shown.findIndex((r) => r.id === playing);
+  // The feed keeps the tab's order from when it opened: moving the reel you're watching doesn't drop it.
+  const [feedIds, setFeedIds] = useState<string[]>([]);
+  const feed = useMemo(() => {
+    const byId = new Map((reels ?? []).map((r) => [r.id, r]));
+    return feedIds.flatMap((id) => byId.get(id) ?? []);
+  }, [reels, feedIds]);
+  const play = (r: Reel) => {
+    setFeedIds(shown.map((x) => x.id));
+    setPlaying(r.id);
+  };
   const fail = (e: unknown) => toast(cleanIpcError(e));
 
   const runImport = async () => {
@@ -216,7 +225,7 @@ export function ReelsPage() {
                 categories={categories}
                 selected={selected}
                 selecting={selecting}
-                onOpen={(r) => setPlaying(r.id)}
+                onOpen={play}
                 onSelectClick={selectClick}
                 onMove={move}
                 onOpenExternal={openExternal}
@@ -240,15 +249,13 @@ export function ReelsPage() {
         </>
       )}
 
-      <ReelPlayer
-        reel={playingAt >= 0 ? shown[playingAt] : null}
+      <ReelFeed
+        reels={feed}
+        activeId={playing !== null && feed.some((r) => r.id === playing) ? playing : null}
+        onActive={setPlaying}
         categories={categories}
-        hasPrev={playingAt > 0}
-        hasNext={playingAt >= 0 && playingAt < shown.length - 1}
-        onPrev={() => setPlaying(shown[playingAt - 1]?.id ?? null)}
-        onNext={() => setPlaying(shown[playingAt + 1]?.id ?? null)}
-        onMove={(categoryId) => playing && move([playing], categoryId)}
-        onOpenExternal={() => playingAt >= 0 && openExternal(shown[playingAt])}
+        onMove={(id, categoryId) => move([id], categoryId)}
+        onOpenExternal={openExternal}
         onClose={() => setPlaying(null)}
       />
       <CategoryDialog

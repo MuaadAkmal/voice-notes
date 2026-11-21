@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import log from 'electron-log/main';
 import started from 'electron-squirrel-startup';
-import { type AccountInfo, type AudioDevice, Ch, type Folder, type Note, type NoteContext, type OverlayState, type Settings } from '../shared/ipc';
+import { type AccountInfo, type AudioDevice, Ch, type Folder, type Note, type NoteContext, type OverlayState, type ReelVideo, type Settings } from '../shared/ipc';
 import { acceptsDrops } from '../shared/later';
 import { keepExisting } from '../shared/home-widgets';
 import { showFromTitle } from '../shared/show';
@@ -29,6 +29,8 @@ import { AutoPause } from './media/auto-pause';
 import { registerImageProtocol, registerNoteProtocol, registerNoteScheme, registerReelThumbProtocol } from './protocol';
 import { createPosterSource } from './reels/poster';
 import { ThumbQueue } from './reels/thumb-queue';
+import { createVideoSource } from './reels/video';
+import { VideoCache } from './reels/video-cache';
 import { RecorderController } from './recorder/controller';
 import { loadSettings, normaliseLocal, REWIND_HOTKEY, saveSettings, type SettingsFiles } from './settings';
 import { applyRemotePrefs, recordPrefs } from './sync/prefs';
@@ -1241,6 +1243,13 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     : null;
   // Not at once: boot (sync, the pill, the dashboard) comes first.
   const reelThumbsStart = reelThumbs ? setTimeout(() => reelThumbs.start(), 30_000) : null;
+  // The feed's video links: read from the embed page on demand; under test, answered from __voiceNotes.reels.videos.
+  const reelVideoSource = testing ? null : createVideoSource();
+  const reelTestVideos: Record<string, ReelVideo> = {};
+  const reelVideos = new VideoCache(
+    async (shortcode) => (reelVideoSource ? reelVideoSource.resolve(shortcode) : (reelTestVideos[shortcode] ?? { kind: 'none' })),
+    () => Date.now(),
+  );
   // Under test the clock can be moved forward (__voiceNotes.reminders.setNow) to make a reminder due.
   let reminderNow = () => Date.now();
   const reminders = new RemindersService({
@@ -1443,6 +1452,10 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
       return picked.canceled ? null : (picked.filePaths[0] ?? null);
     },
     onReelsImported: () => reelThumbs?.kick(),
+    reelVideo: (shortcode) => reelVideos.get(shortcode),
+    setFeedOpen: (open) => {
+      if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.setBackgroundThrottling(!open);
+    },
   });
 
   app.on('before-quit', () => {
@@ -1457,6 +1470,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     if (reelThumbsStart) clearTimeout(reelThumbsStart);
     reelThumbs?.stop();
     posterSource?.close();
+    reelVideoSource?.close();
     if (followTimer) clearInterval(followTimer);
     syncController.stop();
     localWhisper.stop(); // never leave whisper-server.exe running
@@ -1503,6 +1517,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
       reels: {
         // The file the Import button reads instead of opening the picker.
         importFile: (p: string | null) => void (reelsTestFile = p),
+        // What the feed's video lookup answers per shortcode (default: none, as for licensed music).
+        videos: reelTestVideos,
       },
       reminders: {
         fired: firedReminders,

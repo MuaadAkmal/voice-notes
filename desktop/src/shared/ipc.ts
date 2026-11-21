@@ -243,7 +243,8 @@ export const ReelUpdateCategorySchema = z.object({
   keywords: ReelKeywordsSchema.optional(),
 });
 export const ReelReorderSchema = z.array(ReelCategoryIdSchema).max(200);
-export const ReelMoveSchema = z.object({ ids: ReelIdsSchema, categoryId: ReelCategoryIdSchema });
+export const ReelShortcodeSchema = z.string().regex(/^[A-Za-z0-9_-]{5,40}$/);
+export const ReelMoveSchema =z.object({ ids: ReelIdsSchema, categoryId: ReelCategoryIdSchema });
 
 export const PomodoroCommandSchema = z.object({ action: z.enum(['start', 'pause', 'resume', 'skip', 'stop']) });
 
