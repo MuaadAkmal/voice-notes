@@ -240,3 +240,10 @@ it('the reading voice defaults to the first stock voice, and follows the account
   expect(loadSettings(files).ttsVoice).toBe(STOCK_VOICES[0].id);
   expect(splitSettings({ ttsVoice: 'clone' })).toEqual({ pc: {}, profile: { ttsVoice: 'clone' } });
 });
+
+it('reels auto-sort starts on, and it and the last plan seen stay on the PC', () => {
+  const s = loadSettings(files);
+  expect(s.reelsAutoSort).toBe(true);
+  expect(s.lastPlan).toBeNull();
+  expect(splitSettings({ reelsAutoSort: false, lastPlan: 'pro' })).toEqual({ pc: { reelsAutoSort: false, lastPlan: 'pro' }, profile: {} });
+});

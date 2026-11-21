@@ -26,7 +26,7 @@ import { registerDashboardIpc, registerOverlayIpc } from './ipc';
 import { ensureLaterPage, guardWidgets, saveCapture, saveDrop } from './later';
 import { OverlayMouse } from './overlay-mouse';
 import { AutoPause } from './media/auto-pause';
-import { registerImageProtocol, registerNoteProtocol, registerNoteScheme } from './protocol';
+import { registerImageProtocol, registerNoteProtocol, registerNoteScheme, registerReelThumbProtocol } from './protocol';
 import { RecorderController } from './recorder/controller';
 import { loadSettings, normaliseLocal, REWIND_HOTKEY, saveSettings, type SettingsFiles } from './settings';
 import { applyRemotePrefs, recordPrefs } from './sync/prefs';
@@ -289,6 +289,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   };
   registerNoteProtocol(store, fetcher);
   registerImageProtocol(store, fetcher);
+  registerReelThumbProtocol(store);
 
   // The display the pill is on while it follows focus; undefined until it has moved (or when off).
   let pillDisplay: number | undefined;
@@ -1408,6 +1409,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
         toDashboard(Ch.PomodoroSessionsChanged);
       },
     },
+    reelsChanged: () => toDashboard(Ch.ReelsChanged),
   });
 
   app.on('before-quit', () => {

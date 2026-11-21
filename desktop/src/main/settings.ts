@@ -60,6 +60,8 @@ export const DEFAULT_SETTINGS: Settings = {
   onboardingPending: false,
   newLines: {},
   storageWarned: null,
+  reelsAutoSort: true,
+  lastPlan: null,
 };
 
 function readRaw(file: string): Record<string, unknown> {

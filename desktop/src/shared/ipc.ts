@@ -100,6 +100,8 @@ export const SettingsFieldSchemas = {
   onboardingPending: z.boolean(),
   newLines: z.record(z.string().max(64), z.number().int().min(1).max(999)),
   storageWarned: z.enum(['low', 'full']).nullable(),
+  reelsAutoSort: z.boolean(),
+  lastPlan: z.string().max(40).nullable(),
 } satisfies { [K in keyof Settings]: z.ZodType<Settings[K]> };
 
 export const SettingsPatchSchema = z.object(SettingsFieldSchemas).partial().strict();
@@ -228,6 +230,21 @@ export const PomodoroSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('paused'), remainingMs: z.number().nonnegative().finite(), ...PomodoroCurrent }),
 ]);
 export const PomodoroDoneSchema = z.object({ focusMs: z.number().int().min(60_000).max(120 * 60_000) });
+// Reels: ids are uuids, except the built-in Other category.
+const ReelCategoryIdSchema = z.union([z.uuid(), z.literal('other')]);
+const ReelCategoryNameSchema = z.string().trim().min(1).max(40);
+const ReelKeywordsSchema = z.array(z.string().trim().min(1).max(30)).max(20);
+export const ReelIdsSchema = z.array(z.uuid()).min(1).max(5000);
+export const ReelCategoryIdOnlySchema = ReelCategoryIdSchema;
+export const ReelAddCategorySchema = z.object({ name: ReelCategoryNameSchema, keywords: ReelKeywordsSchema });
+export const ReelUpdateCategorySchema = z.object({
+  id: ReelCategoryIdSchema,
+  name: ReelCategoryNameSchema.optional(),
+  keywords: ReelKeywordsSchema.optional(),
+});
+export const ReelReorderSchema = z.array(ReelCategoryIdSchema).max(200);
+export const ReelMoveSchema = z.object({ ids: ReelIdsSchema, categoryId: ReelCategoryIdSchema });
+
 export const PomodoroCommandSchema = z.object({ action: z.enum(['start', 'pause', 'resume', 'skip', 'stop']) });
 
 const DAY_MS = 86_400_000;

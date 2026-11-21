@@ -54,6 +54,12 @@ import {
   NewEventSchema,
   type PomodoroAction,
   PomodoroCommandSchema,
+  ReelAddCategorySchema,
+  ReelCategoryIdOnlySchema,
+  ReelIdsSchema,
+  ReelMoveSchema,
+  ReelReorderSchema,
+  ReelUpdateCategorySchema,
   PomodoroDoneSchema,
   PomodoroSchema,
   type PomodoroSession,
@@ -66,6 +72,7 @@ import {
 import { normaliseBaseUrl } from '../shared/transcription';
 import { pruneWidgets } from '../shared/home-widgets';
 import type { Pomodoro } from '../shared/pomodoro';
+import { canAutoSort } from '../shared/reels/plan';
 import type { HotkeyService } from './hotkey/service';
 import type { DictationController } from './dictation/controller';
 import type { NoteStore } from './store/note-store';
@@ -259,6 +266,8 @@ type DashboardDeps = {
   files: Pick<FileSync, 'fetchAudio'>;
   /** The timer lives in the overlay; main keeps its last state and passes commands on. */
   pomodoro: { get(): Pomodoro; command(action: PomodoroAction): void; sessions(): PomodoroSession[]; clear(): void };
+  /** The Reels tab's lists changed (categories, reels or their sorting). */
+  reelsChanged: () => void;
   updates: Pick<UpdateService, 'status' | 'check' | 'restart'>;
   /** A new account's first-run screen: shown while get() is true. */
   onboarding: { get(): boolean; finish(): void; testMic(deviceId: string | null): MicTestResult };
@@ -319,6 +328,27 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   handle(Ch.PomodoroCommand, PomodoroCommandSchema, ({ action }) => d.pomodoro.command(action));
   handle(Ch.PomodoroSessions, none, () => d.pomodoro.sessions());
   handle(Ch.PomodoroClearSessions, none, () => d.pomodoro.clear());
+  // Reels tab: every change tells the dashboard to reload the lists.
+  const reelsEdit = <S extends z.ZodType>(channel: string, schema: S, fn: (payload: z.infer<S>) => unknown) =>
+    handle(channel, schema, (payload) => {
+      const result = fn(payload);
+      d.reelsChanged();
+      return result;
+    });
+  const autoSortAllowed = () => canAutoSort(d.getSettings().lastPlan);
+  handle(Ch.ReelsList, none, () => d.store.reels.list());
+  handle(Ch.ReelsCategories, none, () => d.store.reels.categories());
+  handle(Ch.ReelsAutoSortAllowed, none, autoSortAllowed);
+  reelsEdit(Ch.ReelsAddCategory, ReelAddCategorySchema, ({ name, keywords }) => d.store.reels.addCategory(name, keywords));
+  reelsEdit(Ch.ReelsUpdateCategory, ReelUpdateCategorySchema, ({ id, ...patch }) => d.store.reels.updateCategory(id, patch));
+  reelsEdit(Ch.ReelsDeleteCategory, ReelCategoryIdOnlySchema, (id) => d.store.reels.deleteCategory(id));
+  reelsEdit(Ch.ReelsReorder, ReelReorderSchema, (ids) => d.store.reels.reorderCategories(ids));
+  reelsEdit(Ch.ReelsMove, ReelMoveSchema, ({ ids, categoryId }) => d.store.reels.move(ids, categoryId));
+  reelsEdit(Ch.ReelsRemove, ReelIdsSchema, (ids) => d.store.reels.remove(ids));
+  reelsEdit(Ch.ReelsSortOther, none, () => {
+    if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
+    return d.store.reels.sortOther();
+  });
   handle(Ch.UpdatesGet, none, () => d.updates.status);
   handle(Ch.UpdatesCheck, none, () => d.updates.check());
   handle(Ch.UpdatesRestart, none, () => d.updates.restart());
@@ -459,7 +489,10 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   handle(Ch.LocalTest, none, () => d.transcription.testCurrent());
   handle(Ch.TranscriptionCloudUsage, none, async (): Promise<CloudUsageResult> => {
     try {
-      return await d.cloud.usage();
+      const usage = await d.cloud.usage();
+      // Remembered so paid features (reels auto-sort) still know the plan offline.
+      if (usage.plan !== d.getSettings().lastPlan) d.updateSettings({ lastPlan: usage.plan });
+      return usage;
     } catch (e) {
       if (e instanceof NotSignedIn) return { error: 'signed-out' };
       if (e instanceof Offline) return { error: 'offline' };

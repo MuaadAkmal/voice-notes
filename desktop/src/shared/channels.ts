@@ -104,6 +104,8 @@ export type Settings = {
   ttsVoice: string; // the voice polished audio is read with: a stock ElevenLabs voice id, or 'clone' for the user's own (synced)
   newLines: Record<string, number>; // page id → lines voice commands added since it was last opened (the "new" dot; this PC only)
   storageWarned: 'low' | 'full' | null; // the cloud storage notice last shown; cleared when usage drops under 80%
+  reelsAutoSort: boolean; // imported reels go into a matching category (Standard and Pro only)
+  lastPlan: string | null; // the plan /usage last reported, so paid features work offline; null = never seen
 };
 
 /** Overlay window top-left, relative to that display's work area. */
@@ -330,6 +332,17 @@ export const Ch = {
   PomodoroGet: 'pomodoro:get', // → Pomodoro
   PomodoroSessions: 'pomodoro:sessions', // → PomodoroSession[]
   PomodoroClearSessions: 'pomodoro:clear-sessions',
+  ReelsList: 'reels:list', // → Reel[]
+  ReelsCategories: 'reels:categories', // → ReelCategory[]
+  ReelsAddCategory: 'reels:add-category', // { name, keywords } → ReelCategory
+  ReelsUpdateCategory: 'reels:update-category', // { id, name?, keywords? }
+  ReelsDeleteCategory: 'reels:delete-category', // id
+  ReelsReorder: 'reels:reorder', // ids
+  ReelsMove: 'reels:move', // { ids, categoryId }
+  ReelsRemove: 'reels:remove', // ids
+  ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
+  ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
+  ReelsImport: 'reels:import', // → ImportSummary, or null when the picker was cancelled
   UpdatesGet: 'updates:get', // → UpdateStatus
   UpdatesCheck: 'updates:check',
   UpdatesRestart: 'updates:restart', // → 'restarting' | 'busy' | 'not-ready'
@@ -354,6 +367,8 @@ export const Ch = {
   MicTestStart: 'mic:test-start', // main → pill { deviceId }
   MicLevel: 'mic:level', // pill → main → dashboard: MicLevel
   PomodoroSessionsChanged: 'pomodoro:sessions-changed',
+  ReelsChanged: 'reels:changed',
+  ReelThumb: 'reels:thumb', // { id, thumb, media }: a thumbnail landed (or the reel turned out gone)
   TranscriptionStatus: 'transcription:status', // StatusMap
   TranscriptionNeedWav: 'transcription:need-wav', // { requestId, bytes, mimeType } → answered on transcription:wav
 } as const;

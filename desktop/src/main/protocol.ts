@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { IdSchema } from '../shared/ipc';
 import { IMAGE_FILE_RE } from '../shared/page-images';
+import { REEL_THUMB_RE } from '../shared/reels/thumb-url';
 import type { NoteStore } from './store/note-store';
 
 /** Brings audio and images from the account when they aren't on this PC (sync/files.ts). */
@@ -14,6 +15,7 @@ export function registerNoteScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: 'note', privileges },
     { scheme: 'vn-image', privileges },
+    { scheme: 'vn-reel', privileges },
   ]);
 }
 
@@ -56,5 +58,16 @@ export function registerImageProtocol(store: NoteStore, files: Fetcher): void {
       }
     }
     return net.fetch(pathToFileURL(store.pages.imagePath(file)).toString());
+  });
+}
+
+/** vn-reel://<shortcode>.jpg serves a reel thumbnail from the profile's reel-thumbs/; anything else is a 404. */
+export function registerReelThumbProtocol(store: NoteStore): void {
+  protocol.handle('vn-reel', (req) => {
+    const file = new URL(req.url).hostname;
+    if (!REEL_THUMB_RE.test(file)) return new Response('Not found', { status: 404 });
+    const p = store.reels.thumbPath(file.slice(0, -'.jpg'.length));
+    if (!fs.existsSync(p)) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(p).toString());
   });
 }
