@@ -1,4 +1,5 @@
 import { BrowserWindow, nativeImage, net, session } from 'electron';
+import { loadFailure } from './load-errors';
 import type { PosterResult, PosterSource } from './thumb-queue';
 
 // Never an Instagram login: a throwaway, in-memory session (no "persist:" prefix).
@@ -27,6 +28,11 @@ const READ_PAGE = `(() => {
 type Page = { poster: string | null; video: boolean; gone: boolean };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Chromium's error name from a rejected load or fetch (`code`, or "net::ERR_…" in the message). */
+const netError = (e: unknown): string | undefined =>
+  (e as { code?: string })?.code ?? /ERR_[A-Z_]+/.exec(String((e as Error)?.message ?? ''))?.[0];
+const failed = (code: string | undefined): PosterResult =>
+  !net.isOnline() || loadFailure(code) === 'offline' ? { kind: 'offline' } : { kind: 'retry' };
 
 /** Centre square, 480 px, JPEG: what a grid tile shows. */
 function toTile(bytes: Buffer): Buffer | null {
@@ -41,6 +47,9 @@ function toTile(bytes: Buffer): Buffer | null {
 /** Loads each reel's public embed page in one hidden window and saves its poster image. */
 export function createPosterSource(): PosterSource & { close(): void } {
   const ses = session.fromPartition(PARTITION);
+  // Instagram's page runs invisibly here: it gets no mic, camera, location or notifications.
+  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
   let win: BrowserWindow | null = null;
   let status = 0;
 
@@ -54,16 +63,21 @@ export function createPosterSource(): PosterSource & { close(): void } {
     });
     win.webContents.setAudioMuted(true);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // Only Instagram's embed pages: a redirect or script can't take the window anywhere else.
+    win.webContents.on('will-navigate', (e, url) => {
+      if (!url.startsWith('https://www.instagram.com/')) e.preventDefault();
+    });
     win.webContents.on('did-navigate', (_e, _url, code) => (status = code));
     return win;
   };
 
-  const load = async (w: BrowserWindow, url: string): Promise<'ok' | 'failed'> => {
+  /** null when the page loaded, else Chromium's error name ('timeout' for our own limit). */
+  const load = async (w: BrowserWindow, url: string): Promise<string | undefined | null> => {
     status = 0;
-    const timeout = sleep(LOAD_TIMEOUT_MS).then(() => 'failed' as const);
+    const timeout = sleep(LOAD_TIMEOUT_MS).then(() => 'timeout');
     const loaded = w.loadURL(url, { extraHeaders: 'Accept-Language: en-US\n' }).then(
-      () => 'ok' as const,
-      () => 'failed' as const,
+      () => null,
+      (e: unknown) => netError(e),
     );
     return Promise.race([loaded, timeout]);
   };
@@ -87,14 +101,19 @@ export function createPosterSource(): PosterSource & { close(): void } {
     async fetch(shortcode: string): Promise<PosterResult> {
       if (!net.isOnline()) return { kind: 'offline' };
       const w = window();
-      if ((await load(w, embedUrl(shortcode))) === 'failed') return net.isOnline() ? { kind: 'retry' } : { kind: 'offline' };
+      const error = await load(w, embedUrl(shortcode));
+      if (error !== null) return failed(error);
       if (status === 429) return { kind: 'retry', rateLimited: true };
       if (status >= 400) return { kind: 'retry' };
       const page = await read(w);
       if (page.gone && !page.poster) return { kind: 'gone' };
-      if (!page.poster) return { kind: 'retry' };
-      const res = await ses.fetch(page.poster).catch(() => null);
-      if (!res) return net.isOnline() ? { kind: 'retry' } : { kind: 'offline' };
+      if (!page.poster || !page.poster.startsWith('https://')) return { kind: 'retry' };
+      let res: Response;
+      try {
+        res = await ses.fetch(page.poster);
+      } catch (e) {
+        return failed(netError(e));
+      }
       if (res.status === 429) return { kind: 'retry', rateLimited: true };
       if (!res.ok) return { kind: 'retry' };
       const tile = toTile(Buffer.from(await res.arrayBuffer()));

@@ -126,7 +126,13 @@ export class ReelStore {
     const categories = this.categories();
     const memory = this.creatorMemory();
     const find = this.sqlite.prepare('SELECT id, collections, saved_at FROM reels WHERE shortcode = ?');
-    const merge = this.sqlite.prepare('UPDATE reels SET collections = ?, saved_at = ? WHERE id = ?');
+    // A known reel whose thumbnail failed gets three fresh tries.
+    const merge = this.sqlite.prepare(
+      `UPDATE reels SET collections = ?, saved_at = ?,
+         thumb = CASE WHEN thumb = 'failed' THEN 'pending' ELSE thumb END,
+         thumb_tries = CASE WHEN thumb = 'failed' THEN 0 ELSE thumb_tries END
+       WHERE id = ?`,
+    );
     const insert = this.sqlite.prepare(
       `INSERT INTO reels (id, shortcode, url, creator, creator_name, caption, hashtags, collections, saved_at, imported_at, category_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

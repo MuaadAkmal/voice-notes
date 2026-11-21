@@ -170,3 +170,15 @@ it('imports 1,500 reels in under 2 s', () => {
   expect(store.reels.import(many, none, true).added).toBe(1500);
   expect(performance.now() - t).toBeLessThan(2000);
 });
+
+it('re-import gives failed thumbnails another go', () => {
+  store.reels.import([parsed('A')], none, false);
+  const id = byCode('A').id;
+  for (let i = 0; i < 3; i++) store.reels.setThumb(id, { retry: true });
+  expect(byCode('A').thumb).toBe('failed');
+  store.reels.import([parsed('A')], none, false);
+  expect(byCode('A').thumb).toBe('pending');
+  // And it gets three fresh tries, not one.
+  store.reels.setThumb(id, { retry: true });
+  expect(byCode('A').thumb).toBe('pending');
+});
