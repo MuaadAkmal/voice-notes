@@ -5,6 +5,8 @@ import type { PosterResult, PosterSource } from './thumb-queue';
 const PARTITION = 'reels-public';
 const LOAD_TIMEOUT_MS = 20_000;
 const RENDER_WAIT_MS = 8000;
+// The <video> appears after the poster; until then a reel looks like a photo.
+const VIDEO_WAIT_MS = 3000;
 const POLL_MS = 500;
 const SIZE = 480;
 
@@ -68,9 +70,14 @@ export function createPosterSource(): PosterSource & { close(): void } {
 
   const read = async (w: BrowserWindow): Promise<Page> => {
     let page: Page = { poster: null, video: false, gone: false };
-    for (let waited = 0; waited <= RENDER_WAIT_MS; waited += POLL_MS) {
+    let posterAt: number | null = null;
+    for (let waited = 0; waited <= RENDER_WAIT_MS + VIDEO_WAIT_MS; waited += POLL_MS) {
       page = (await w.webContents.executeJavaScript(READ_PAGE)) as Page;
-      if (page.poster || page.gone) return page;
+      if (page.gone && !page.poster) return page;
+      if (page.poster) {
+        posterAt ??= waited;
+        if (page.video || waited - posterAt >= VIDEO_WAIT_MS) return page;
+      } else if (waited >= RENDER_WAIT_MS) return page;
       await sleep(POLL_MS);
     }
     return page;
