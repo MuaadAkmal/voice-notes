@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, Unzip, UnzipInflate } from 'fflate';
 import { ExportFormatError, parseSavedCollections, parseSavedPosts, type ParsedReel } from '../../shared/reels/export';
 
 const POSTS = 'saved_posts.json';
@@ -9,20 +9,36 @@ const MAX_DEPTH = 6;
 
 type Found = { posts?: string; collections?: string };
 
-/** Only the two saved files are unpacked; a full export zip also holds photos and messages. */
-function fromZip(file: string): Found {
-  const wanted = (name: string) => [POSTS, COLLECTIONS].includes(path.posix.basename(name));
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = unzipSync(fs.readFileSync(file), { filter: (f) => wanted(f.name) });
-  } catch {
-    throw new ExportFormatError("This zip couldn't be opened");
-  }
+/**
+ * Streams the zip from disk and unpacks only the two saved files: a full export can be gigabytes of photos,
+ * which must neither sit in memory nor hold up the main process.
+ */
+async function fromZip(file: string): Promise<Found> {
+  const parts: { posts: Uint8Array[]; collections: Uint8Array[] } = { posts: [], collections: [] };
+  const started = new Set<keyof Found>();
   const found: Found = {};
-  for (const [name, bytes] of Object.entries(entries)) {
-    const key = path.posix.basename(name) === POSTS ? 'posts' : 'collections';
-    found[key] ??= strFromU8(bytes);
+  let broken = false;
+  const unzip = new Unzip((entry) => {
+    const name = path.posix.basename(entry.name);
+    const key = name === POSTS ? 'posts' : name === COLLECTIONS ? 'collections' : null;
+    if (!key || started.has(key)) return;
+    started.add(key);
+    entry.ondata = (err, data, final) => {
+      if (err) return void (broken = true);
+      parts[key].push(data);
+      if (final) found[key] = strFromU8(Buffer.concat(parts[key]));
+    };
+    entry.start();
+  });
+  unzip.register(UnzipInflate);
+  try {
+    for await (const chunk of fs.createReadStream(file)) unzip.push(chunk as Uint8Array);
+    unzip.push(new Uint8Array(0), true);
+  } catch {
+    broken = true;
   }
+  // A damaged zip that still held the posts imports; one that didn't says it couldn't be read.
+  if (broken && found.posts === undefined) throw new ExportFormatError("This zip couldn't be opened");
   return found;
 }
 
@@ -47,7 +63,7 @@ export async function readExport(p: string): Promise<{ posts: ParsedReel[]; coll
   const found: Found = stat.isDirectory()
     ? fromFolder(p)
     : p.toLowerCase().endsWith('.zip')
-      ? fromZip(p)
+      ? await fromZip(p)
       : { posts: await fs.promises.readFile(p, 'utf8') };
   if (found.posts === undefined) throw new ExportFormatError(`No ${POSTS} in this export`);
 

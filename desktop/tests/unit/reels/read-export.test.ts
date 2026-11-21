@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, Zip, ZipDeflate, zipSync } from 'fflate';
 import { beforeEach, expect, it } from 'vitest';
 import { readExport } from '../../../src/main/reels/read-export';
 import { ExportFormatError } from '../../../src/shared/reels/export';
@@ -72,4 +72,34 @@ it('a broken saved_collections.json still imports the posts', async () => {
   const out = await readExport(p);
   expect(out.posts).toHaveLength(2);
   expect(out.collections.size).toBe(0);
+});
+
+it('a damaged zip gets a clear message', async () => {
+  const good = zip({ 'saved/saved_posts.json': posts });
+  const bytes = fs.readFileSync(good);
+  fs.writeFileSync(good, bytes.subarray(0, Math.floor(bytes.length / 2)));
+  await expect(readExport(good)).rejects.toBeInstanceOf(ExportFormatError);
+});
+
+it('finds saved posts among many other files without unpacking them', async () => {
+  const files: Record<string, string> = { 'your_instagram_activity/saved/saved_posts.json': posts };
+  for (let i = 0; i < 200; i++) files[`media/posts/${i}.json`] = 'x'.repeat(10_000);
+  expect((await readExport(zip(files))).posts).toHaveLength(2);
+});
+
+it('reads a zip written as a stream (sizes after the data)', async () => {
+  const chunks: Uint8Array[] = [];
+  const z = new Zip((err, data) => {
+    if (err) throw err;
+    chunks.push(data);
+  });
+  for (const [name, text] of [['media/a.json', 'x'.repeat(50_000)], ['your_instagram_activity/saved/saved_posts.json', posts]]) {
+    const f = new ZipDeflate(name, { level: 6 });
+    z.add(f);
+    f.push(strToU8(text), true);
+  }
+  z.end();
+  const p = path.join(dir, 'streamed.zip');
+  fs.writeFileSync(p, Buffer.concat(chunks));
+  expect((await readExport(p)).posts).toHaveLength(2);
 });
