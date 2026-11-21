@@ -155,6 +155,25 @@ export type PomodoroSettings = {
 };
 /** A finished focus phase (skipped ones don't count). */
 export type PomodoroSession = { completedAt: number; focusMs: number };
+
+/** Reels tab (this PC only): a category the user sorts saved Instagram reels into. Other is `builtin`. */
+export type ReelCategory = { id: string; name: string; keywords: string[]; position: number; builtin: boolean; count: number };
+export type Reel = {
+  id: string;
+  shortcode: string;
+  url: string;
+  creator: string; // username, '' when the export had no owner
+  creatorName: string;
+  caption: string;
+  hashtags: string[];
+  collections: string[]; // Instagram collection names, when the export had saved_collections.json
+  savedAt: number;
+  categoryId: string;
+  sortedBy: 'auto' | 'manual';
+  thumb: 'pending' | 'ready' | 'failed' | 'gone';
+  media: 'video' | 'image' | 'unknown';
+};
+export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number; collections: string[] };
 export type PomodoroAction = 'start' | 'pause' | 'resume' | 'skip' | 'stop';
 
 export type ReminderStatus = 'pending' | 'done' | 'cancelled';
