@@ -73,6 +73,7 @@ import { normaliseBaseUrl } from '../shared/transcription';
 import { pruneWidgets } from '../shared/home-widgets';
 import type { Pomodoro } from '../shared/pomodoro';
 import { canAutoSort } from '../shared/reels/plan';
+import { readExport } from './reels/read-export';
 import type { HotkeyService } from './hotkey/service';
 import type { DictationController } from './dictation/controller';
 import type { NoteStore } from './store/note-store';
@@ -268,6 +269,10 @@ type DashboardDeps = {
   pomodoro: { get(): Pomodoro; command(action: PomodoroAction): void; sessions(): PomodoroSession[]; clear(): void };
   /** The Reels tab's lists changed (categories, reels or their sorting). */
   reelsChanged: () => void;
+  /** The file picker for an Instagram export (a fixed file under test); null = cancelled. */
+  pickReelsExport: () => Promise<string | null>;
+  /** New reels are in: their thumbnails can start loading. */
+  onReelsImported: () => void;
   updates: Pick<UpdateService, 'status' | 'check' | 'restart'>;
   /** A new account's first-run screen: shown while get() is true. */
   onboarding: { get(): boolean; finish(): void; testMic(deviceId: string | null): MicTestResult };
@@ -345,6 +350,16 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   reelsEdit(Ch.ReelsReorder, ReelReorderSchema, (ids) => d.store.reels.reorderCategories(ids));
   reelsEdit(Ch.ReelsMove, ReelMoveSchema, ({ ids, categoryId }) => d.store.reels.move(ids, categoryId));
   reelsEdit(Ch.ReelsRemove, ReelIdsSchema, (ids) => d.store.reels.remove(ids));
+  handle(Ch.ReelsImport, none, async () => {
+    const file = await d.pickReelsExport();
+    if (!file) return null;
+    const { posts, collections } = await readExport(file);
+    const { reelsAutoSort, lastPlan } = d.getSettings();
+    const summary = d.store.reels.import(posts, collections, reelsAutoSort && canAutoSort(lastPlan));
+    d.reelsChanged();
+    d.onReelsImported();
+    return summary;
+  });
   reelsEdit(Ch.ReelsSortOther, none, () => {
     if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
     return d.store.reels.sortOther();
