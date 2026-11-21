@@ -141,6 +141,42 @@ export const MIGRATIONS: string[] = [
    UPDATE sync_state SET value = '0' WHERE key = 'cursor';`,
   // Polished audio: when this note's ElevenLabs reading was made (null = none). Its file sits beside the recording.
   `ALTER TABLE notes ADD COLUMN polished_at INTEGER;`,
+  // Reels tab (this PC only, never synced): see docs/superpowers/specs/2026-11-20-reels-tab-design.md.
+  `CREATE TABLE reel_categories (
+     id         TEXT PRIMARY KEY,
+     name       TEXT NOT NULL,
+     keywords   TEXT NOT NULL DEFAULT '[]',
+     position   INTEGER NOT NULL,
+     builtin    INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL
+   );
+   INSERT INTO reel_categories (id, name, keywords, position, builtin, created_at) VALUES ('other', 'Other', '[]', 1000000, 1, 0);
+   CREATE TABLE reels (
+     id           TEXT PRIMARY KEY,
+     shortcode    TEXT NOT NULL UNIQUE,
+     url          TEXT NOT NULL,
+     creator      TEXT NOT NULL DEFAULT '',
+     creator_name TEXT NOT NULL DEFAULT '',
+     caption      TEXT NOT NULL DEFAULT '',
+     hashtags     TEXT NOT NULL DEFAULT '[]',
+     collections  TEXT NOT NULL DEFAULT '[]',
+     saved_at     INTEGER NOT NULL,
+     imported_at  INTEGER NOT NULL,
+     category_id  TEXT NOT NULL,
+     sorted_by    TEXT NOT NULL DEFAULT 'auto' CHECK (sorted_by IN ('auto', 'manual')),
+     moved_at     INTEGER,
+     thumb        TEXT NOT NULL DEFAULT 'pending' CHECK (thumb IN ('pending', 'ready', 'failed', 'gone')),
+     thumb_tries  INTEGER NOT NULL DEFAULT 0,
+     media        TEXT NOT NULL DEFAULT 'unknown' CHECK (media IN ('video', 'image', 'unknown')),
+     removed_at   INTEGER
+   );
+   CREATE INDEX reels_category ON reels (category_id);
+   CREATE INDEX reels_thumb ON reels (thumb, saved_at);
+   CREATE TABLE reel_creators (
+     creator     TEXT PRIMARY KEY,
+     category_id TEXT NOT NULL,
+     updated_at  INTEGER NOT NULL
+   );`,
 ];
 
 export function migrate(db: Database.Database): void {

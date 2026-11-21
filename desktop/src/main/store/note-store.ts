@@ -13,6 +13,7 @@ import { PageStore } from './page-store';
 import { DictationStore } from './dictation-store';
 import { PomodoroStore } from './pomodoro-store';
 import { ReminderStore } from './reminder-store';
+import { ReelStore } from './reel-store';
 import { FileOutbox } from '../sync/file-outbox';
 import { Outbox } from '../sync/outbox';
 import { SyncState } from '../sync/state';
@@ -48,6 +49,7 @@ export class NoteStore {
   readonly dictations: DictationStore;
   readonly pomodoro: PomodoroStore;
   readonly reminders: ReminderStore;
+  readonly reels: ReelStore;
   /** Every change is also queued here (while sync is on) for the other PCs. */
   readonly sync: { state: SyncState; outbox: Outbox; files: FileOutbox };
 
@@ -67,6 +69,7 @@ export class NoteStore {
     this.dictations = new DictationStore(db, now);
     this.pomodoro = new PomodoroStore(db, now);
     this.reminders = new ReminderStore(db, now);
+    this.reels = new ReelStore(sqlite, now, rootDir);
   }
 
   static open(rootDir: string, now: () => number = Date.now, hostname: () => string = os.hostname): NoteStore {
