@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeImage, nativeTheme, screen } from 'electron';
+import { BrowserWindow, nativeImage, nativeTheme, screen, shell } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { PillPosition } from '../shared/channels';
@@ -135,7 +135,11 @@ export function createDashboardWindow(): BrowserWindow {
   const appUrl = DASHBOARD_VITE_DEV_SERVER_URL
     ? DASHBOARD_VITE_DEV_SERVER_URL
     : pathToFileURL(path.join(__dirname, `../renderer/${DASHBOARD_VITE_NAME}/index.html`)).toString();
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Links inside the Reels player (Instagram's embed: Watch on Instagram, the creator) open in the browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\/(www\.)?instagram\.com\//.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', (event, url) => {
     if (!isAppUrl(url, appUrl)) event.preventDefault();
   });

@@ -1,0 +1,80 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+import { expect, test } from '@playwright/test';
+import { item } from '../unit/reels/fixtures';
+import { launch, type TestApp } from './launch';
+
+let t: TestApp;
+
+test.afterEach(async () => {
+  await t.close();
+});
+
+/** A made-up export zip of six reels. */
+function exportZip(): string {
+  const posts = [
+    item({ code: 'GYM01', caption: 'Leg day finisher', tags: ['fitness'], username: 'coach_a', ts: 1795000006 }),
+    item({ code: 'GYM02', caption: 'Mobility for desk workers', tags: ['fitness', 'mobility'], username: 'coach_b', ts: 1795000005 }),
+    item({ code: 'FTB01', caption: 'Messi free kick breakdown', tags: ['football'], username: 'ball_x', ts: 1795000004 }),
+    item({ code: 'PIA01', caption: 'Piano cover of an old song', username: 'keys', ts: 1795000003 }),
+    item({ code: 'EDT01', caption: 'Three cuts every editor should know', username: 'cutter', ts: 1795000002 }),
+    item({ code: 'SUN01', caption: 'Sun is alone every day, yet still shines', username: 'quotes', ts: 1795000001 }),
+  ];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vn-reels-e2e-'));
+  const file = path.join(dir, 'instagram-export.zip');
+  fs.writeFileSync(file, zipSync({ 'your_instagram_activity/saved/saved_posts.json': strToU8(JSON.stringify(posts)) }));
+  return file;
+}
+
+test('the Reels tab imports an export, adds a category and plays a reel', async () => {
+  t = await launch();
+  const d = t.dashboard;
+  const zip = exportZip();
+  await t.app.evaluate((_e, p) => {
+    const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
+    h.reels.importFile(p);
+  }, zip);
+
+  await d.getByRole('button', { name: /^Reels/ }).click();
+  await expect(d.getByText('Bring in your saved reels')).toBeVisible();
+  await d.getByRole('button', { name: 'Import export' }).first().click();
+  await expect(d.getByText('Imported 6 new reels · 6 in Other')).toBeVisible();
+  await expect(d.getByTestId('reel-tile')).toHaveCount(6);
+  await expect(d.getByTestId('reels-counts')).toHaveText('6 saved reels · 0 categories');
+
+  // Free plan: auto-sort is locked behind a plan badge.
+  await d.getByRole('button', { name: 'Standard / Pro' }).click();
+  await expect(d.getByText("It's on the Standard and Pro plans.")).toBeVisible();
+  await d.keyboard.press('Escape');
+
+  // A new category opens as its own tab, empty.
+  await d.getByRole('button', { name: 'Category' }).click();
+  await d.getByRole('textbox', { name: 'Category name' }).fill('Gym');
+  await d.getByRole('textbox', { name: 'Keywords' }).fill('fitness, workout');
+  await d.getByRole('button', { name: 'Add category' }).click();
+  await expect(d.getByRole('tab', { name: /^Gym/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(d.getByText('No reels here yet.')).toBeVisible();
+
+  // Search across All finds by caption.
+  await d.getByRole('tab', { name: /^All/ }).click();
+  await d.getByRole('textbox', { name: 'Search reels' }).fill('messi');
+  await expect(d.getByTestId('reel-tile')).toHaveCount(1);
+  await d.getByRole('textbox', { name: 'Search reels' }).fill('');
+
+  // Open a reel: the caption and Open on Instagram are there whether or not the embed plays.
+  await d.getByRole('button', { name: /^@coach_a/ }).click();
+  const player = d.getByTestId('reel-player');
+  await expect(player).toContainText('Leg day finisher');
+  await expect(player).toContainText('#fitness');
+  await player.getByRole('button', { name: 'Open on Instagram' }).click();
+  await expect
+    .poll(() => t.app.evaluate(() => (globalThis as unknown as { __voiceNotes: { openedExternal: string[] } }).__voiceNotes.openedExternal))
+    .toContain('https://www.instagram.com/reel/GYM01/');
+  await player.getByRole('button', { name: 'Next reel' }).click();
+  await expect(player).toContainText('Mobility for desk workers');
+  await d.screenshot({ path: '.superpowers/shots/reels-player.png' });
+  await d.keyboard.press('Escape');
+  await d.screenshot({ path: '.superpowers/shots/reels.png' });
+});

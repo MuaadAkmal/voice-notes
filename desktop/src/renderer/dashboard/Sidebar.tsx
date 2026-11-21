@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, AudioLines, CalendarDays, FilePlus, FileText, House, Mic, Plug, Timer, Volume2 } from 'lucide-react';
+import { AlarmClock, AudioLines, CalendarDays, Clapperboard, FilePlus, FileText, House, Mic, Plug, Timer, Volume2 } from 'lucide-react';
 import type { Folder, Page } from '../../shared/channels';
 import { buildTree, type FolderNode, isDescendant } from '../../shared/folders';
 import { canAdd, isPinned } from '../../shared/home-widgets';
@@ -155,7 +155,7 @@ export function Sidebar({ view, onSelect, folders, pages, counts, onNewPage, onO
   // ---- drag & drop -------------------------------------------------------
   const accepts = (key: DropKey): boolean => {
     const d = getDragging();
-    if (!d || d.kind === 'widget') return false;
+    if (!d || (d.kind !== 'notes' && d.kind !== 'folder')) return false;
     if (d.kind === 'notes') return true; // the Files header is the root, like Inbox
     if (key === 'inbox') return false;
     if (key === 'root') return folders.find((f) => f.id === d.id)?.parentId !== null;
@@ -180,7 +180,7 @@ export function Sidebar({ view, onSelect, folders, pages, counts, onNewPage, onO
       e.preventDefault();
       setDropKey(null);
       const d = getDragging();
-      if (!d || !accepts(key)) return;
+      if (!d || (d.kind !== 'notes' && d.kind !== 'folder') || !accepts(key)) return;
       const target = key === 'inbox' || key === 'root' ? null : key;
       const done =
         d.kind === 'notes'
@@ -427,6 +427,12 @@ export function Sidebar({ view, onSelect, folders, pages, counts, onNewPage, onO
           active={view.kind === 'pomodoro'}
           onClick={() => onSelect({ kind: 'pomodoro' })}
           icon={<Timer className="h-4 w-4 shrink-0" strokeWidth={1.8} />}
+        />
+        <NavItem
+          label="Reels"
+          active={view.kind === 'reels'}
+          onClick={() => onSelect({ kind: 'reels' })}
+          icon={<Clapperboard className="h-4 w-4 shrink-0" strokeWidth={1.8} />}
         />
         <NavItem
           label="Voice"

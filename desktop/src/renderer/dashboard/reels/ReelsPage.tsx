@@ -1,0 +1,271 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Download, Plus, Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { Reel, ReelCategory, Settings } from '../../../shared/channels';
+import { cleanIpcError } from '../../../shared/format';
+import { filterReels, importSummaryText } from '../../../shared/reels/view';
+import { Avatar } from '../Avatar';
+import { useConfirm } from '../ConfirmDialog';
+import { useToast } from '../Toast';
+import { firstName, useAccount } from '../useAccount';
+import { AutoSortSwitch, PlanExplainer } from './AutoSortSwitch';
+import { CategoryDialog, type CategoryDraft } from './CategoryDialog';
+import { CategoryTabs } from './CategoryTabs';
+import { ReelGrid } from './ReelGrid';
+import { ReelPlayer } from './ReelPlayer';
+import { useReels } from './useReels';
+
+const api = window.dashboardApi;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+type Editing = { mode: 'new' } | { mode: 'edit'; category: ReelCategory } | null;
+
+/** Saved Instagram reels from the user's export, in their own categories, laid out like a profile. */
+export function ReelsPage() {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const account = useAccount();
+  const { reels, categories, autoSortAllowed } = useReels();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [tab, setTab] = useState('all');
+  const [query, setQuery] = useState('');
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
+  const [importing, setImporting] = useState(false);
+  const [offer, setOffer] = useState<string[]>([]);
+  const [explainPlan, setExplainPlan] = useState(false);
+
+  useEffect(() => {
+    const load = () => api.getSettings().then(setSettings);
+    load();
+    return api.onSettingsChanged(load);
+  }, []);
+  // A deleted category's tab can't stay open.
+  useEffect(() => {
+    if (tab !== 'all' && categories.length && !categories.some((c) => c.id === tab)) setTab('all');
+  }, [categories, tab]);
+
+  const shown = useMemo(() => filterReels(reels ?? [], tab, query), [reels, tab, query]);
+  const playingAt = shown.findIndex((r) => r.id === playing);
+  const fail = (e: unknown) => toast(cleanIpcError(e));
+
+  const runImport = async () => {
+    setImporting(true);
+    try {
+      const summary = await api.reelsImport();
+      if (!summary) return;
+      toast(importSummaryText(summary));
+      const onlyOther = categories.every((c) => c.builtin);
+      if (onlyOther && summary.collections.length) setOffer(summary.collections);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setImporting(false);
+    }
+  };
+  const move = (ids: string[], categoryId: string) => api.reelsMove(ids, categoryId).catch(fail);
+  const remove = async (ids: string[]) => {
+    const ok = await confirm({
+      title: ids.length === 1 ? 'Remove this reel from the app?' : `Remove ${ids.length} reels from the app?`,
+      description: 'They stay saved on Instagram. Importing again won\'t bring them back.',
+      confirmLabel: 'Remove',
+    });
+    if (ok) await api.reelsRemove(ids).catch(fail);
+  };
+  const openExternal = (r: Reel) => api.openExternal(r.url).catch(fail);
+  const saveCategory = async (draft: CategoryDraft) => {
+    try {
+      if (editing?.mode === 'edit') await api.reelsUpdateCategory(editing.category.id, draft);
+      else setTab((await api.reelsAddCategory(draft.name, draft.keywords)).id);
+    } catch (e) {
+      fail(e);
+      throw e;
+    }
+  };
+  const deleteCategory = async (c: ReelCategory) => {
+    const ok = await confirm({
+      title: `Delete ${c.name}?`,
+      description: c.count ? `Its ${plural(c.count, 'reel')} move to Other.` : undefined,
+      confirmLabel: 'Delete',
+    });
+    if (ok) await api.reelsDeleteCategory(c.id).catch(fail);
+  };
+  const sortOther = async () => {
+    if (!autoSortAllowed) return setExplainPlan(true);
+    try {
+      const moved = await api.reelsSortOther();
+      toast(moved ? `Moved ${plural(moved, 'reel')}` : 'Nothing matched');
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  if (!reels || !settings) return null;
+  const name = account?.state === 'signed-in' ? account.name : '';
+  const userCategories = categories.filter((c) => !c.builtin).length;
+
+  return (
+    <div className="mx-auto max-w-4xl px-8 py-8">
+      <header className="flex flex-wrap items-center gap-5">
+        <Avatar name={name || 'You'} src={account?.state === 'signed-in' ? account.avatar : null} className="h-20 w-20 text-2xl" />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{name ? `${firstName(name)}'s reels` : 'Your reels'}</h1>
+          <p className="mt-1 text-sm text-muted-foreground" data-testid="reels-counts">
+            {plural(reels.length, 'saved reel')} · {userCategories} {userCategories === 1 ? 'category' : 'categories'}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={runImport} disabled={importing}>
+              <Download className="h-4 w-4" />
+              {importing ? 'Importing…' : 'Import export'}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setEditing({ mode: 'new' })}>
+              <Plus className="h-4 w-4" />
+              Category
+            </Button>
+            <AutoSortSwitch
+              allowed={autoSortAllowed}
+              on={settings.reelsAutoSort}
+              onChange={(v) => api.setSettings({ reelsAutoSort: v }).then(setSettings).catch(fail)}
+            />
+          </div>
+        </div>
+      </header>
+
+      {reels.length === 0 ? (
+        <EmptyState onImport={runImport} importing={importing} />
+      ) : (
+        <>
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <CategoryTabs
+                categories={categories}
+                total={reels.length}
+                tab={tab}
+                onTab={setTab}
+                onEdit={(c) => setEditing({ mode: 'edit', category: c })}
+                onDelete={deleteCategory}
+                onReorder={(ids) => api.reelsReorder(ids).catch(fail)}
+                onDropReels={move}
+                onSortOther={sortOther}
+              />
+            </div>
+          </div>
+          <label className="mt-3 flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm focus-within:ring-2 focus-within:ring-ring">
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <input
+              aria-label="Search reels"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search captions, hashtags and creators"
+              className="min-w-0 flex-1 bg-transparent outline-none"
+            />
+          </label>
+          <div className="mt-3">
+            {shown.length ? (
+              <ReelGrid
+                reels={shown}
+                categories={categories}
+                selected={new Set()}
+                selecting={false}
+                onOpen={(r) => setPlaying(r.id)}
+                onSelectClick={(r) => setPlaying(r.id)}
+                onMove={move}
+                onOpenExternal={openExternal}
+                onRemove={remove}
+              />
+            ) : (
+              <p className="py-16 text-center text-sm text-muted-foreground">{query ? 'No reels match.' : 'No reels here yet.'}</p>
+            )}
+          </div>
+        </>
+      )}
+
+      <ReelPlayer
+        reel={playingAt >= 0 ? shown[playingAt] : null}
+        categories={categories}
+        hasPrev={playingAt > 0}
+        hasNext={playingAt >= 0 && playingAt < shown.length - 1}
+        onPrev={() => setPlaying(shown[playingAt - 1]?.id ?? null)}
+        onNext={() => setPlaying(shown[playingAt + 1]?.id ?? null)}
+        onMove={(categoryId) => playing && move([playing], categoryId)}
+        onOpenExternal={() => playingAt >= 0 && openExternal(shown[playingAt])}
+        onClose={() => setPlaying(null)}
+      />
+      <CategoryDialog
+        open={editing !== null}
+        title={editing?.mode === 'edit' ? `Edit ${editing.category.name}` : 'New category'}
+        initial={editing?.mode === 'edit' ? editing.category : undefined}
+        submitLabel={editing?.mode === 'edit' ? 'Save' : 'Add category'}
+        onSubmit={saveCategory}
+        onClose={() => setEditing(null)}
+      />
+      <CollectionsOffer names={offer} onClose={() => setOffer([])} onFail={fail} />
+      <PlanExplainer open={explainPlan} onClose={() => setExplainPlan(false)} />
+    </div>
+  );
+}
+
+function EmptyState({ onImport, importing }: { onImport: () => void; importing: boolean }) {
+  return (
+    <div className="mt-10 rounded-2xl border bg-card p-6">
+      <h2 className="text-base font-medium">Bring in your saved reels</h2>
+      <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+        <li>In Instagram, open Accounts Center, then Your information and permissions, then Download your information.</li>
+        <li>Choose Some of your information, tick Saved, and pick the JSON format. Instagram emails you when it's ready.</li>
+        <li>Download the zip, then pick the downloaded zip or saved_posts.json here.</li>
+      </ol>
+      <Button className="mt-5" onClick={onImport} disabled={importing}>
+        <Download className="h-4 w-4" />
+        {importing ? 'Importing…' : 'Import export'}
+      </Button>
+    </div>
+  );
+}
+
+/** After a first import: make categories from the Instagram collection names it found. */
+function CollectionsOffer({ names, onClose, onFail }: { names: string[]; onClose: () => void; onFail: (e: unknown) => void }) {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  useEffect(() => setPicked(new Set(names)), [names]);
+  const create = async () => {
+    for (const n of picked) await api.reelsAddCategory(n.slice(0, 40), []).catch(onFail);
+    onClose();
+  };
+  return (
+    <Dialog open={names.length > 0} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Use your Instagram collections?</DialogTitle>
+          <DialogDescription>Make a category for each collection you pick. Your reels stay where they are.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          {names.map((n) => (
+            <label key={n} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={picked.has(n)}
+                onChange={(e) =>
+                  setPicked((p) => {
+                    const next = new Set(p);
+                    if (e.target.checked) next.add(n);
+                    else next.delete(n);
+                    return next;
+                  })
+                }
+              />
+              {n}
+            </label>
+          ))}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Not now
+          </Button>
+          <Button onClick={create} disabled={picked.size === 0}>
+            Create {picked.size === 1 ? 'category' : 'categories'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
