@@ -27,6 +27,8 @@ import { ensureLaterPage, guardWidgets, saveCapture, saveDrop } from './later';
 import { OverlayMouse } from './overlay-mouse';
 import { AutoPause } from './media/auto-pause';
 import { registerImageProtocol, registerNoteProtocol, registerNoteScheme, registerReelThumbProtocol } from './protocol';
+import { createPosterSource } from './reels/poster';
+import { ThumbQueue } from './reels/thumb-queue';
 import { RecorderController } from './recorder/controller';
 import { loadSettings, normaliseLocal, REWIND_HOTKEY, saveSettings, type SettingsFiles } from './settings';
 import { applyRemotePrefs, recordPrefs } from './sync/prefs';
@@ -1222,8 +1224,23 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   });
   // Reels: under test the Import button reads this file instead of opening the picker (__voiceNotes.reels.importFile).
   let reelsTestFile: string | null = null;
-  // Loads reel thumbnails in the background; set once the queue exists (Task 6).
-  let reelThumbs = null as { kick(): void } | null;
+  // Reel thumbnails load in the background, one every few seconds, never while recording or dictating.
+  const posterSource = testing ? null : createPosterSource();
+  const reelThumbs = posterSource
+    ? new ThumbQueue({
+        store: store.reels,
+        source: posterSource,
+        writeFile: (p, b) => {
+          fs.mkdirSync(path.dirname(p), { recursive: true });
+          fs.writeFileSync(p, b);
+        },
+        busy: () => !micTestAllowed(controller.state, dictation.active),
+        onThumb: (e) => toDashboardWith(Ch.ReelThumb, e),
+        timers: { setTimeout, clearTimeout },
+      })
+    : null;
+  // Not at once: boot (sync, the pill, the dashboard) comes first.
+  const reelThumbsStart = reelThumbs ? setTimeout(() => reelThumbs.start(), 30_000) : null;
   // Under test the clock can be moved forward (__voiceNotes.reminders.setNow) to make a reminder due.
   let reminderNow = () => Date.now();
   const reminders = new RemindersService({
@@ -1437,6 +1454,9 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   updates.start();
   app.on('will-quit', () => {
     updates.stop();
+    if (reelThumbsStart) clearTimeout(reelThumbsStart);
+    reelThumbs?.stop();
+    posterSource?.close();
     if (followTimer) clearInterval(followTimer);
     syncController.stop();
     localWhisper.stop(); // never leave whisper-server.exe running
