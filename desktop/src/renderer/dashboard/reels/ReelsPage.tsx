@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckSquare, Download, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -65,9 +65,13 @@ export function ReelsPage() {
       off();
     };
   }, [selecting]);
-  // A deleted category's tab can't stay open.
+  // A deleted category's tab can't stay open. Only a category that was listed and is gone counts: a new one's
+  // tab opens before the reloaded list has it.
+  const listed = useRef(new Set<string>());
   useEffect(() => {
-    if (tab !== 'all' && categories.length && !categories.some((c) => c.id === tab)) setTab('all');
+    const ids = new Set(categories.map((c) => c.id));
+    if (tab !== 'all' && listed.current.has(tab) && !ids.has(tab)) setTab('all');
+    listed.current = ids;
   }, [categories, tab]);
 
   const shown = useMemo(() => filterReels(reels ?? [], tab, query), [reels, tab, query]);
