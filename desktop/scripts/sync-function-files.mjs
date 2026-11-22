@@ -42,6 +42,8 @@ const FUNCTIONS = {
     'commands/core.ts',
     'commands/polish.ts',
     'commands/title.ts',
+    'commands/nutrition.ts',
+    'fitness/food.ts',
     'commands/handler.ts',
   ],
   asr: [

@@ -38,6 +38,7 @@ const FUNCTIONS: Record<string, string[]> = {
     'commands/groq.ts',
     'commands/core.ts',
     'commands/polish.ts',
+    'commands/nutrition.ts',
     'commands/handler.ts',
   ],
   asr: [

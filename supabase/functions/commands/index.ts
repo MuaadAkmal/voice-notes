@@ -9,7 +9,8 @@ import { createLocalJWKSet, jwtVerify } from 'npm:jose@5.9.6';
 import { CommandsCore } from './_shared/commands/core.ts';
 import { groqChat } from './_shared/commands/groq.ts';
 import { handleCommands } from './_shared/commands/handler.ts';
-import { RestUsageStore } from './_shared/commands/pg-store.ts';
+import { NutritionCore } from './_shared/commands/nutrition.ts';
+import { RestUsageStore, restPlan } from './_shared/commands/pg-store.ts';
 import { POLISH_MAX_TOKENS, POLISH_TIMEOUT_MS, PolishCore } from './_shared/commands/polish.ts';
 import { TitleCore } from './_shared/commands/title.ts';
 
@@ -55,6 +56,18 @@ const title = missing.length
       timing: (steps) => console.log('[title] ms', JSON.stringify(steps)),
     });
 
+// The Fitness tab's meal estimates: Standard and Pro (account_plan), their own daily cap.
+const nutrition = missing.length
+  ? null
+  : new NutritionCore({
+      chat: groqChat({ apiKey, model: Deno.env.get('GROQ_NUTRITION_MODEL') || Deno.env.get('GROQ_MODEL') || 'openai/gpt-oss-20b', fetch, timeoutMs: 15_000, maxTokens: 2000 }),
+      usage: new RestUsageStore({ url: SUPABASE_URL, serviceKey, fetch, rpc: 'count_nutrition' }),
+      plan: restPlan({ url: SUPABASE_URL, serviceKey, fetch }),
+      dailyLimit: Number(Deno.env.get('NUTRITION_DAILY_LIMIT')) || 100,
+      now: Date.now,
+      timing: (steps) => console.log('[nutrition] ms', JSON.stringify(steps)),
+    });
+
 // The project's public signing keys, as the platform provides them; null if absent or unreadable.
 const localKeys = (() => {
   try {
@@ -90,6 +103,7 @@ Deno.serve((req) =>
     core,
     polish,
     title,
+    nutrition,
     missing,
   }),
 );

@@ -33,3 +33,19 @@ export class RestUsageStore implements UsageStore {
     return count;
   }
 }
+
+/** The account's plan id through public.account_plan (migration *_nutrition.sql), with the service role key. */
+export function restPlan(o: { url: string; serviceKey: string; fetch: typeof fetch }): (userId: string) => Promise<string> {
+  return async (userId) => {
+    const res = await o.fetch(`${o.url}/rest/v1/rpc/account_plan`, {
+      method: 'POST',
+      headers: { apikey: o.serviceKey, authorization: `Bearer ${o.serviceKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ p_user: userId }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`account_plan ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
+    const plan = await res.json();
+    if (typeof plan !== 'string') throw new Error('account_plan sent no plan');
+    return plan;
+  };
+}

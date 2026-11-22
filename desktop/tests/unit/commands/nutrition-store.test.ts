@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { restPlan } from '../../../src/shared/commands/pg-store';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -47,4 +48,14 @@ it('only the service role may run them', async () => {
     expect(grants, fn).toContain('service_role');
     for (const role of ['anon', 'authenticated', 'PUBLIC']) expect(grants, fn).not.toContain(role);
   }
+});
+
+it('the REST plan lookup calls account_plan with the service key, and fails loudly', async () => {
+  const fetch = vi.fn(async () => new Response('"pro"'));
+  expect(await restPlan({ url: 'https://p.supabase.co', serviceKey: 'sk', fetch: fetch as never })(A)).toBe('pro');
+  const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+  expect(url).toBe('https://p.supabase.co/rest/v1/rpc/account_plan');
+  expect(init.headers).toMatchObject({ apikey: 'sk', authorization: 'Bearer sk' });
+  expect(JSON.parse(init.body as string)).toEqual({ p_user: A });
+  await expect(restPlan({ url: 'u', serviceKey: 'k', fetch: (async () => new Response('no', { status: 500 })) as never })(A)).rejects.toThrow('account_plan 500');
 });

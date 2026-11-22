@@ -1,5 +1,6 @@
 import { BadRequest, type CommandsCore, LimitReached } from './core.ts';
 import { LlmFailed } from './groq.ts';
+import { NeedsPaidPlan, type NutritionCore } from './nutrition.ts';
 import type { PolishCore } from './polish.ts';
 import type { TitleCore } from './title.ts';
 
@@ -13,6 +14,8 @@ export type CommandsHandlerDeps = {
   core: Pick<CommandsCore, 'resolve' | 'remind'> | null;
   polish?: Pick<PolishCore, 'polish'> | null;
   title?: Pick<TitleCore, 'title'> | null;
+  /** The Fitness tab's meal estimates (Standard and Pro). */
+  nutrition?: Pick<NutritionCore, 'nutrition'> | null;
   missing: string[];
 };
 
@@ -27,7 +30,7 @@ export async function handleCommands(req: Request, d: CommandsHandlerDeps): Prom
     return json(500, { error: 'misconfigured', missing: d.missing });
   }
   const route = new URL(req.url).pathname.split('/').pop();
-  if (req.method !== 'POST' || (route !== 'resolve' && route !== 'remind' && !(route === 'polish' && d.polish) && !(route === 'title' && d.title))) return json(404, { error: 'Not found' });
+  if (req.method !== 'POST' || (route !== 'resolve' && route !== 'remind' && !(route === 'polish' && d.polish) && !(route === 'title' && d.title) && !(route === 'nutrition' && d.nutrition))) return json(404, { error: 'Not found' });
 
   const auth = req.headers.get('authorization') ?? '';
   const jwt = auth.startsWith('Bearer ') ? auth.slice(7) : '';
@@ -46,10 +49,12 @@ export async function handleCommands(req: Request, d: CommandsHandlerDeps): Prom
   try {
     if (route === 'polish') return json(200, await d.polish!.polish(user.userId, body));
     if (route === 'title') return json(200, await d.title!.title(user.userId, body));
+    if (route === 'nutrition') return json(200, await d.nutrition!.nutrition(user.userId, body));
     return json(200, route === 'remind' ? await d.core.remind(user.userId, body) : await d.core.resolve(user.userId, body));
   } catch (err) {
     if (err instanceof BadRequest) return json(400, { error: 'bad-request' });
     if (err instanceof LimitReached) return json(429, { error: 'limit' });
+    if (err instanceof NeedsPaidPlan) return json(403, { error: 'needs_paid_plan' });
     if (err instanceof LlmFailed) {
       console.error('[commands] llm', err.message);
       return json(502, { error: 'llm' });
