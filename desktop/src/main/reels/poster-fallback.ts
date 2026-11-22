@@ -4,7 +4,7 @@ type Deps = {
   /** The public embed page's poster. */
   source: PosterSource;
   /** The reel's cover image through a signed-in Instagram account (media info), or null when none can say. */
-  poster: (shortcode: string) => Promise<{ url: string; media: 'video' | 'image' } | null>;
+  poster: (shortcode: string) => Promise<{ url: string; media: 'video' | 'image' } | 'rate-limited' | null>;
   /** That image file as a tile. */
   fromUrl: (url: string, media: 'video' | 'image') => Promise<PosterResult>;
 };
@@ -19,6 +19,7 @@ export function withAccountPoster(d: Deps): PosterSource {
       const first = await d.source.fetch(shortcode);
       if (first.kind === 'ok' || first.kind === 'offline' || (first.kind === 'retry' && first.rateLimited)) return first;
       const found = await d.poster(shortcode).catch(() => null);
+      if (found === 'rate-limited') return { kind: 'retry', rateLimited: true };
       if (!found) return first;
       const tile = await d.fromUrl(found.url, found.media).catch((): PosterResult => ({ kind: 'retry' }));
       return tile.kind === 'ok' || tile.kind === 'offline' || (tile.kind === 'retry' && tile.rateLimited) ? tile : first;

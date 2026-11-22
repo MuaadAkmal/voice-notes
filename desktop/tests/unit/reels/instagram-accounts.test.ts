@@ -273,13 +273,15 @@ it('asks a signed-in account for a reel’s cover image, the biggest one, and wh
   expect(await ig.poster('AAA01')).toEqual({ url: POSTER, media: 'image' });
 });
 
-it('no cover image: nobody signed in, a refused request, or a link off Instagram’s hosts', async () => {
+it('no cover image: nobody signed in, a refused request, or a link off Instagram’s hosts; a 429 says so', async () => {
   const ig = make();
   expect(await ig.poster('AAA01')).toBeNull();
   side.signIns.push({ igUserId: '111', username: 'alice' });
   await ig.signIn();
-  side.other.set(AAA01_INFO, { status: 429, json: { items: [{ image_versions2: { candidates: [{ url: POSTER }] } }] } });
+  side.other.set(AAA01_INFO, { status: 404, json: { items: [{ image_versions2: { candidates: [{ url: POSTER }] } }] } });
   expect(await ig.poster('AAA01')).toBeNull();
+  side.other.set(AAA01_INFO, { status: 429, json: null });
+  expect(await ig.poster('AAA01')).toBe('rate-limited');
   side.other.set(AAA01_INFO, coverInfo('https://evil.example.com/a.jpg'));
   expect(await ig.poster('AAA01')).toBeNull();
 });

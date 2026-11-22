@@ -29,7 +29,7 @@ type Deps = {
 
 /**
  * Loads reel thumbnails slowly, one at a time (spec, Thumbnail queue). Goes idle when nothing is pending;
- * kick() wakes it after an import. Offline waits without counting a try; rate limiting pauses 15 minutes.
+ * kick() wakes it after an import. Offline waits without counting a try; rate limiting pauses 15 minutes, also without one.
  */
 export class ThumbQueue {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -95,9 +95,14 @@ export class ThumbQueue {
       case 'offline':
         return this.schedule(OFFLINE_WAIT_MS);
       case 'retry':
+        // Instagram limiting us isn't the reel's fault: wait, without using up one of its tries.
+        if (result.rateLimited) {
+          this.retriesInRow = 0;
+          return this.schedule(RATE_LIMIT_PAUSE_MS);
+        }
         this.d.store.setThumb(next.id, { retry: true });
         this.retriesInRow++;
-        if (result.rateLimited || this.retriesInRow >= RETRIES_BEFORE_PAUSE) {
+        if (this.retriesInRow >= RETRIES_BEFORE_PAUSE) {
           this.retriesInRow = 0;
           return this.schedule(RATE_LIMIT_PAUSE_MS);
         }

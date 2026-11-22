@@ -5,7 +5,7 @@ import type { PosterResult } from '../../../src/main/reels/thumb-queue';
 const JPEG = Buffer.from('jpeg');
 const COVER = { url: 'https://scontent.cdninstagram.com/cover.jpg', media: 'video' as const };
 
-function setup(first: PosterResult, cover: typeof COVER | null, tile: PosterResult = { kind: 'ok', jpeg: JPEG, media: 'video' }) {
+function setup(first: PosterResult, cover: typeof COVER | 'rate-limited' | null, tile: PosterResult = { kind: 'ok', jpeg: JPEG, media: 'video' }) {
   const asked: string[] = [];
   const source = withAccountPoster({
     source: { fetch: async () => first },
@@ -48,4 +48,10 @@ it('no account answer, or a failed download: the embed page’s answer stands', 
   expect(await setup({ kind: 'gone' }, COVER, { kind: 'retry' }).source.fetch('AAA01')).toEqual({ kind: 'gone' });
   // The image host limiting counts: the queue pauses.
   expect(await setup({ kind: 'gone' }, COVER, { kind: 'retry', rateLimited: true }).source.fetch('AAA01')).toEqual({ kind: 'retry', rateLimited: true });
+});
+
+it('the account being rate limited pauses the queue instead of marking the reel gone', async () => {
+  const { source, asked } = setup({ kind: 'gone' }, 'rate-limited');
+  expect(await source.fetch('AAA01')).toEqual({ kind: 'retry', rateLimited: true });
+  expect(asked).toEqual(['poster AAA01']);
 });

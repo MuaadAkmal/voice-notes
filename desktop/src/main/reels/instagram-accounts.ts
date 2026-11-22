@@ -138,22 +138,32 @@ export function createInstagramAccounts(d: Deps) {
       return url && isReelVideoUrl(url) ? url : null;
     },
 
-    /** A reel's cover image the same way, for a thumbnail the public embed page doesn't give; null when none can say. */
-    async poster(shortcode: string): Promise<{ url: string; media: 'video' | 'image' } | null> {
-      const poster = posterFromInfo(await this.info(shortcode));
+    /**
+     * A reel's cover image the same way, for a thumbnail the public embed page doesn't give; null when none can say,
+     * 'rate-limited' when Instagram asked to slow down.
+     */
+    async poster(shortcode: string): Promise<{ url: string; media: 'video' | 'image' } | 'rate-limited' | null> {
+      const res = await this.ask(shortcode);
+      if (res?.status === 429) return 'rate-limited';
+      const poster = posterFromInfo(res?.status === 200 ? res.json : null);
       return poster && isReelVideoUrl(poster.url) ? poster : null;
     },
 
     /** The post's media info from a signed-in account (one that saved it first), or null. */
     async info(shortcode: string): Promise<unknown> {
+      const res = await this.ask(shortcode);
+      return res?.status === 200 ? res.json : null;
+    },
+
+    /** Media info's answer from a signed-in account (one that saved it first); null with no account or a failed request. */
+    async ask(shortcode: string): Promise<IgResponse | null> {
       const savers = d.store.saversOf(shortcode);
       const accounts = (await this.views()).filter((a) => a.signedIn);
       const account = accounts.find((a) => savers.includes(a.id)) ?? accounts[0];
       if (!account) return null;
       const client = d.side.client(account.partition);
       try {
-        const res = await client.get(`/api/v1/media/${mediaIdOf(shortcode)}/info/`);
-        return res.status === 200 ? res.json : null;
+        return await client.get(`/api/v1/media/${mediaIdOf(shortcode)}/info/`);
       } catch {
         return null;
       } finally {

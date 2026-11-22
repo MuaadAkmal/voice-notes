@@ -109,6 +109,18 @@ it('pauses 15 minutes when rate limited', async () => {
   expect(fetched).toEqual(['AAAAA', 'AAAAA']);
 });
 
+it('being rate limited doesn’t count as one of the reel’s tries', async () => {
+  add('AAAAA');
+  const limited: PosterResult = { kind: 'retry', rateLimited: true };
+  results.set('AAAAA', [limited, limited, limited, limited]);
+  queue.start();
+  // Four answers, all limited: more than the three tries a reel gets.
+  await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(15 * 60_000);
+  expect(fetched).toEqual(['AAAAA', 'AAAAA', 'AAAAA', 'AAAAA']);
+  expect(store.reels.list()[0].thumb).toBe('pending');
+});
+
 it('pauses 15 minutes after 5 retries in a row', async () => {
   add('AAAAA', 'BBBBB');
   for (const c of ['AAAAA', 'BBBBB']) results.set(c, [{ kind: 'retry' }, { kind: 'retry' }, { kind: 'retry' }]);
