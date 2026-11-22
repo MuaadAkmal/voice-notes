@@ -61,6 +61,8 @@ export function ReelsPage() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
+  // Reels just removed or being unsaved: off the screen before main's answer.
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
   const endSelection = () => {
     setSelecting(false);
     setSelected(new Set());
@@ -94,7 +96,7 @@ export function ReelsPage() {
 
   // A signed-out-and-removed account's picker choice falls back to All.
   const picked = igAccount !== 'all' && accounts.some((a) => a.id === igAccount) ? igAccount : 'all';
-  const mine = useMemo(() => byAccount(reels ?? [], picked), [reels, picked]);
+  const mine = useMemo(() => byAccount(reels ?? [], picked).filter((r) => !hidden.has(r.id)), [reels, picked, hidden]);
   const tabs = useMemo(() => (picked === 'all' ? categories : withCounts(categories, mine)), [categories, mine, picked]);
   const shown = useMemo(() => filterReels(mine, tab, query), [mine, tab, query]);
   useEffect(() => api.onReelsFetchProgress(({ accountId, found }) => setFetching((f) => (accountId in f ? { ...f, [accountId]: found } : f))), []);
@@ -102,8 +104,8 @@ export function ReelsPage() {
   const [feedIds, setFeedIds] = useState<string[]>([]);
   const feed = useMemo(() => {
     const byId = new Map((reels ?? []).map((r) => [r.id, r]));
-    return feedIds.flatMap((id) => byId.get(id) ?? []);
-  }, [reels, feedIds]);
+    return feedIds.flatMap((id) => (hidden.has(id) ? [] : (byId.get(id) ?? [])));
+  }, [reels, feedIds, hidden]);
   const play = (r: Reel) => {
     setFeedIds(shown.map((x) => x.id));
     setPlaying(r.id);
@@ -154,45 +156,34 @@ export function ReelsPage() {
     setSelected((sel) => (e.shiftKey ? rangeSelect(shown.map((x) => x.id), anchor, r.id, sel) : toggle(sel, r.id)));
     setAnchor(r.id);
   };
-  const remove = async (ids: string[]) => {
-    const ok = await confirm({
-      title: ids.length === 1 ? 'Remove this reel from the app?' : `Remove ${ids.length} reels from the app?`,
-      description: 'They stay saved on Instagram. Getting saved reels again won\'t bring them back.',
-      confirmLabel: 'Remove',
-    });
-    if (!ok) return;
+  // Off the screen at once, no confirmation; the watched one moves on to the next reel that stays.
+  const leave = (ids: string[]) => {
     if (ids.some((id) => selected.has(id))) endSelection();
-    await api.reelsRemove(ids).catch(fail);
-  };
-  // Unsaving reels on Instagram (one press at a time, a pause between) can take a while: one at a time.
-  const [unsaving, setUnsaving] = useState(false);
-  const unsave = async (ids: string[]) => {
-    if (unsaving) return toast('Still unsaving the last ones…');
-    const targets = (reels ?? []).filter((r) => ids.includes(r.id));
-    const names = [...new Set(targets.flatMap((r) => r.accounts))].flatMap((id) => accounts.find((a) => a.id === id)?.username ?? []);
-    const ok = await confirm({
-      title: ids.length === 1 ? 'Unsave this reel on Instagram?' : `Unsave ${ids.length} reels on Instagram?`,
-      description:
-        `They come out of Saved${names.length ? ` on ${names.map((n) => `@${n}`).join(', ')}` : ''}, and out of every collection there, ` +
-        'and leave this app. Any still saved afterwards stay here.',
-      confirmLabel: 'Unsave',
-    });
-    if (!ok) return;
-    if (ids.some((id) => selected.has(id))) endSelection();
-    // Watching one of them: on to the next reel that stays.
     if (playing !== null && ids.includes(playing)) {
       const at = feed.findIndex((r) => r.id === playing);
       const next = feed.slice(at + 1).find((r) => !ids.includes(r.id)) ?? feed.slice(0, at).reverse().find((r) => !ids.includes(r.id));
       setPlaying(next?.id ?? null);
     }
-    setUnsaving(true);
-    if (ids.length > 1) toast(`Unsaving ${ids.length} reels on Instagram…`);
+    setHidden((h) => new Set([...h, ...ids]));
+  };
+  const unhide = (ids: string[]) => setHidden((h) => new Set([...h].filter((id) => !ids.includes(id))));
+  const remove = async (ids: string[]) => {
+    leave(ids);
+    await api.reelsRemove(ids).catch((e) => {
+      unhide(ids);
+      fail(e);
+    });
+  };
+  // Unsave on Instagram: gone from the screen at once while main presses Instagram's button for each (a pause
+  // between); any still saved afterwards come back.
+  const unsave = async (ids: string[]) => {
+    leave(ids);
     try {
       toast(unsaveResultText(await api.reelsUnsave(ids)));
     } catch (e) {
       fail(e);
     } finally {
-      setUnsaving(false);
+      unhide(ids);
     }
   };
   const openExternal = (r: Reel) => api.openExternal(r.url).catch(fail);
