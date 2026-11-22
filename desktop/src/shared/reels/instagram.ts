@@ -1,0 +1,148 @@
+// Reads the user's saved posts the way Instagram's website does for its Saved tab, from inside an instagram.com page
+// in that account's session. Unofficial: see docs/superpowers/specs/2026-11-22-reels-instagram-accounts-design.md.
+import type { ParsedReel } from './export';
+
+/** The web app's id, sent by instagram.com's own pages with every API request. */
+export const IG_APP_ID = '936619743392459';
+
+/** One API answer. `status` is 0 for an opaque redirect (logged out, Instagram sends the request to its login page). */
+export type IgResponse = { status: number; json: unknown };
+export type FetchKind = 'done' | 'signed-out' | 'checkpoint' | 'rate-limited' | 'offline' | 'error';
+export type FetchOutcome = { kind: FetchKind; found: number };
+
+const SAVED = '/api/v1/feed/saved/posts/';
+const COLLECTIONS = '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D';
+const MAX_PAGES = 500;
+const MAX_COLLECTION_PAGES = 100;
+const HASHTAG_RE = /#([\p{L}\p{N}_]+)/gu;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const withCursor = (path: string, next: string | null) =>
+  next === null ? path : `${path}${path.includes('?') ? '&' : '?'}max_id=${encodeURIComponent(next)}`;
+
+function nextCursor(json: Record<string, unknown>): string | null {
+  return json.more_available === true && typeof json.next_max_id === 'string' && json.next_max_id ? json.next_max_id : null;
+}
+
+function readMedia(raw: unknown, savedAt: number): ParsedReel | null {
+  const m = isObj(raw) && isObj(raw.media) ? raw.media : null;
+  const code = m && str(m.code);
+  if (!m || !code || !/^[A-Za-z0-9_-]{1,40}$/.test(code)) return null;
+  const caption = isObj(m.caption) ? str(m.caption.text) : '';
+  const user = isObj(m.user) ? m.user : {};
+  return {
+    shortcode: code,
+    url: `https://www.instagram.com/${m.product_type === 'clips' ? 'reel' : 'p'}/${code}/`,
+    creator: str(user.username),
+    creatorName: str(user.full_name),
+    caption,
+    hashtags: [...new Set([...caption.matchAll(HASHTAG_RE)].map((x) => x[1]))],
+    savedAt,
+  };
+}
+
+/** A saved-posts page, newest saved first. Instagram gives no saved date: `stampFrom` counts down, one ms a post. */
+export function parseSavedPage(json: unknown, stampFrom: number): { posts: ParsedReel[]; next: string | null } {
+  if (!isObj(json) || !Array.isArray(json.items)) return { posts: [], next: null };
+  const posts: ParsedReel[] = [];
+  for (const item of json.items) {
+    const p = readMedia(item, stampFrom - posts.length);
+    if (p) posts.push(p);
+  }
+  return { posts, next: nextCursor(json) };
+}
+
+/** null when the answer is a usable page. */
+export function classifyFailure(res: IgResponse): Exclude<FetchKind, 'done' | 'offline'> | null {
+  const body = isObj(res.json) ? res.json : null;
+  const message = body ? str(body.message) : '';
+  if (res.status === 0 || (res.status >= 300 && res.status < 400)) return 'signed-out';
+  if (message === 'checkpoint_required' || message === 'challenge_required' || (body && 'checkpoint_url' in body)) return 'checkpoint';
+  if (message === 'login_required' || res.status === 401 || res.status === 403) return 'signed-out';
+  if (res.status === 429) return 'rate-limited';
+  if (res.status >= 400 || !body) return 'error';
+  return null;
+}
+
+export type FetchDeps = {
+  get(path: string): Promise<IgResponse>;
+  /** The pause between pages (a person scrolling, not a crawler). */
+  wait(): Promise<void>;
+  /** Whether this account had already saved every one of these. */
+  known(shortcodes: string[]): boolean;
+  onPage(posts: ParsedReel[]): void;
+  /** A later fetch: stop at the first page this account had saved already. */
+  incremental: boolean;
+  now(): number;
+};
+
+/** Every saved post, page by page; each page is handed on as it arrives, so a stopped run keeps what it got. */
+export async function fetchSaved(d: FetchDeps): Promise<FetchOutcome> {
+  const start = d.now();
+  let found = 0;
+  let next: string | null = null;
+  for (let n = 0; n < MAX_PAGES; n++) {
+    let res: IgResponse;
+    try {
+      res = await d.get(withCursor(SAVED, next));
+    } catch {
+      return { kind: 'offline', found };
+    }
+    const failure = classifyFailure(res);
+    if (failure) return { kind: failure, found };
+    const parsed = parseSavedPage(res.json, start - found);
+    const seenBefore = d.incremental && d.known(parsed.posts.map((p) => p.shortcode));
+    d.onPage(parsed.posts);
+    found += parsed.posts.length;
+    if (seenBefore || parsed.next === null) return { kind: 'done', found };
+    next = parsed.next;
+    await d.wait();
+  }
+  return { kind: 'done', found };
+}
+
+/** Pages of one list until it ends, the limit, or a failure (false). */
+async function readPages(get: FetchDeps['get'], wait: FetchDeps['wait'], path: string, each: (json: Record<string, unknown>) => void) {
+  let next: string | null = null;
+  for (let n = 0; n < MAX_COLLECTION_PAGES; n++) {
+    if (n > 0) await wait();
+    const res = await get(withCursor(path, next));
+    if (classifyFailure(res) || !isObj(res.json)) return false;
+    each(res.json);
+    next = nextCursor(res.json);
+    if (next === null) return true;
+  }
+  return true;
+}
+
+/** shortcode → the user's collection names. Best effort: any failure keeps what was read and stops. */
+export async function fetchCollections(get: FetchDeps['get'], wait: FetchDeps['wait']): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const list: { id: string; name: string }[] = [];
+  try {
+    const listed = await readPages(get, wait, COLLECTIONS, (json) => {
+      for (const c of Array.isArray(json.items) ? json.items : []) {
+        if (!isObj(c)) continue;
+        const id = typeof c.collection_id === 'number' ? String(c.collection_id) : str(c.collection_id);
+        const name = str(c.collection_name).trim();
+        if (/^\d+$/.test(id) && name) list.push({ id, name });
+      }
+    });
+    if (!listed) return out;
+    for (const c of list) {
+      await wait();
+      const done = await readPages(get, wait, `/api/v1/feed/collection/${c.id}/posts/`, (json) => {
+        for (const p of parseSavedPage(json, 0).posts) {
+          const names = out.get(p.shortcode) ?? [];
+          if (!names.includes(c.name)) names.push(c.name);
+          out.set(p.shortcode, names);
+        }
+      });
+      if (!done) return out;
+    }
+  } catch {
+    // Offline part-way: what was read stands.
+  }
+  return out;
+}
