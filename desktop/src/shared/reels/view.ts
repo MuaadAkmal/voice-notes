@@ -1,4 +1,4 @@
-import type { ImportSummary, Reel, ReelCategory, ReelFetchKind, ReelFetchResult } from '../channels';
+import type { ImportSummary, Reel, ReelCategory, ReelFetchKind, ReelFetchResult, ReelUnsaveResult } from '../channels';
 import { normalize } from '../search';
 
 /** The tab ('all' or a category id), then the search box: every word must appear in the caption, hashtags or creator. */
@@ -54,4 +54,13 @@ export function fetchResultText(r: ReelFetchResult): string {
   }
   const before = r.summary.added ? ` (Imported ${count(r.summary.added, 'new reel')} first.)` : '';
   return `@${r.username}: ${FETCH_STOPPED[r.kind]}${before}`;
+}
+
+/** The toast after unsaving reels on Instagram. */
+export function unsaveResultText(r: ReelUnsaveResult): string {
+  const reels = (n: number) => `${n} reel${n === 1 ? '' : 's'}`;
+  if (r.stillSaved === 0) return `Unsaved ${reels(r.unsaved)} on Instagram`;
+  const why = r.signInAgain.length ? `: sign in again to ${r.signInAgain.map((u) => `@${u}`).join(', ')}` : ' on Instagram';
+  if (r.unsaved === 0) return `Couldn't unsave ${reels(r.stillSaved)}${why}`;
+  return `Unsaved ${reels(r.unsaved)} on Instagram · ${r.stillSaved} still saved, kept here`;
 }

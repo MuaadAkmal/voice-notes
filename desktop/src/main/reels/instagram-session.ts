@@ -7,6 +7,7 @@ import {
   usernameFromSelf,
   type IgCollection,
   type IgResponse,
+  type UnsaveOutcome,
 } from '../../shared/reels/instagram';
 import type { InstagramSide } from './instagram-accounts';
 
@@ -144,6 +145,44 @@ async function savedCollections(partition: string): Promise<IgCollection[]> {
   }
 }
 
+// The post's bookmark: "Remove" while saved, "Save" once not (English labels; another language reads as failed).
+const BOOKMARK = `(() => { const s = document.querySelector('svg[aria-label="Remove"], svg[aria-label="Save"]'); return s ? s.getAttribute('aria-label') : null; })()`;
+const PRESS_REMOVE = `(() => { const s = document.querySelector('svg[aria-label="Remove"]'); const b = s && (s.closest('[role=button],button') || s.parentElement); if (!b) return false; b.click(); return true; })()`;
+
+/**
+ * Unsaves a post the way a person does: its page, signed in, in a hidden window, and a press on its bookmark.
+ * The API's save routes are gone (404); the site's own button sends its current unsave call.
+ */
+async function pressUnsave(partition: string, shortcode: string): Promise<UnsaveOutcome> {
+  lockDownSession(partition);
+  const win = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  win.webContents.setAudioMuted(true);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(`${IG}/`)) e.preventDefault();
+  });
+  const poll = async (want: (label: string | null) => boolean, ms: number) => {
+    for (let waited = 0; waited < ms; waited += 400) {
+      await new Promise((r) => setTimeout(r, 400));
+      const label = (await win.webContents.executeJavaScript(BOOKMARK)) as string | null;
+      if (want(label)) return label;
+    }
+    return null;
+  };
+  try {
+    await win.loadURL(`${IG}/p/${encodeURIComponent(shortcode)}/`).catch(() => undefined);
+    if (win.webContents.getURL().includes('/accounts/login')) return 'signed-out';
+    const label = await poll((l) => l !== null, SAVED_WAIT_MS);
+    if (label === 'Save') return 'not-saved';
+    if (label !== 'Remove' || !(await win.webContents.executeJavaScript(PRESS_REMOVE))) return 'failed';
+    return (await poll((l) => l === 'Save', 6000)) === 'Save' ? 'unsaved' : 'failed';
+  } catch {
+    return 'failed';
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
 /** Real Instagram: its login page in a small window, and API requests from a hidden instagram.com page. */
 export function createInstagramSide(parent: () => BrowserWindow | null): InstagramSide {
   return {
@@ -203,6 +242,8 @@ export function createInstagramSide(parent: () => BrowserWindow | null): Instagr
       await ses.clearStorageData();
       await ses.clearCache();
     },
+
+    unsave: (partition, shortcode) => pressUnsave(partition, shortcode),
 
     collections: (partition) => savedCollections(partition),
 

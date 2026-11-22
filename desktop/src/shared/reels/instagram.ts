@@ -153,6 +153,9 @@ async function readPages(get: FetchDeps['get'], wait: FetchDeps['wait'], path: s
   return true;
 }
 
+/** Pressing Instagram's own Remove (unsave) button on a post: done, already not saved, signed out, or anything else. */
+export type UnsaveOutcome = 'unsaved' | 'not-saved' | 'signed-out' | 'failed';
+
 /** One of the user's collections on Instagram. */
 export type IgCollection = { id: string; name: string };
 

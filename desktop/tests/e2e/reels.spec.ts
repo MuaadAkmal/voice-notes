@@ -223,4 +223,27 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
   await picker.click();
   await expect(d.getByRole('menuitem', { name: '@alice' })).toHaveCount(0);
   await expect(d.getByRole('menuitem', { name: '@bob' })).toHaveCount(1);
+  await d.keyboard.press('Escape');
+
+  // Unsave on Instagram from the player: Instagram's button is pressed in bob's session, the reel leaves the app.
+  const unsaved = () => t.app.evaluate(() => (globalThis as unknown as { __voiceNotes: { reels: { instagram: { unsaved: string[] } } } }).__voiceNotes.reels.instagram.unsaved);
+  await d.getByRole('button', { name: /^@by_bob0001/ }).click();
+  await player.getByRole('button', { name: 'Unsave on Instagram' }).click();
+  await expect(d.getByText('They come out of Saved on @bob')).toBeVisible();
+  await d.getByRole('button', { name: 'Unsave', exact: true }).click();
+  await expect(d.getByText('Unsaved 1 reel on Instagram')).toBeVisible();
+  await expect.poll(unsaved).toEqual(['bob BOB0001']);
+  await d.keyboard.press('Escape');
+  await expect(d.getByTestId('reel-tile')).toHaveCount(3);
+
+  // And from a tile's menu; a reel no signed-in account saved (alice's) doesn't offer it.
+  await d.getByRole('button', { name: /^@by_alice01/ }).click({ button: 'right' });
+  await expect(d.getByRole('menuitem', { name: 'Unsave on Instagram' })).toHaveCount(0);
+  await d.keyboard.press('Escape');
+  await d.getByRole('button', { name: /^@by_shared1/ }).click({ button: 'right' });
+  await d.getByRole('menuitem', { name: 'Unsave on Instagram' }).click();
+  await d.getByRole('button', { name: 'Unsave', exact: true }).click();
+  await expect(d.getByText('Unsaved 1 reel on Instagram')).toBeVisible();
+  await expect.poll(unsaved).toEqual(['bob BOB0001', 'bob SHARED1']);
+  await expect(d.getByTestId('reel-tile')).toHaveCount(2);
 });

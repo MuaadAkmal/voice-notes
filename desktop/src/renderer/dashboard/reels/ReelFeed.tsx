@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, ExternalLink, Loader2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { BookmarkX, ChevronDown, ChevronUp, ExternalLink, Loader2, Play, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -24,6 +24,8 @@ type Props = {
   categories: ReelCategory[];
   onMove: (id: string, categoryId: string) => void;
   onOpenExternal: (r: Reel) => void;
+  /** Unsave the reel on Instagram (offered when a signed-in account here saved it). */
+  onUnsave: (r: Reel) => void;
   onClose: () => void;
   /** Signed-in Instagram accounts: licensed reels play on Instagram's page in one of their sessions. */
   accounts: ReelAccountView[];
@@ -43,7 +45,7 @@ const readMuted = () => {
  * starts the next (passing over ones deleted from Instagram); licensed-music reels play on Instagram's own page.
  * It keeps playing behind other windows.
  */
-export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onClose, accounts, onSignIn }: Props) {
+export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onClose, accounts, onSignIn }: Props) {
   const open = activeId !== null;
   const at = Math.max(0, reels.findIndex((r) => r.id === activeId));
   const reel = open ? reels[at] : undefined;
@@ -124,8 +126,8 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      // An open category list takes the arrow keys.
-      if (document.querySelector('[role="listbox"]')) return;
+      // An open category list takes the arrow keys, and a confirmation (unsave) takes them all.
+      if (document.querySelector('[role="listbox"], [role="alertdialog"]')) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') go(at + 1, 'user');
       else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') go(at - 1, 'user');
       else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) togglePlay();
@@ -253,6 +255,12 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                   <ExternalLink className="h-4 w-4" />
                   Open on Instagram
                 </Button>
+                {reel.accounts.length > 0 && (
+                  <Button variant="outline" className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => onUnsave(reel)}>
+                    <BookmarkX className="h-4 w-4" />
+                    Unsave on Instagram
+                  </Button>
+                )}
               </div>
             </div>
           </div>

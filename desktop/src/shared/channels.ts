@@ -191,6 +191,8 @@ export type ReelFetchResult = {
   fromCollections: { created: string[]; moved: number };
 };
 /** What adding a batch of saved reels did. */
+/** Unsaving reels on Instagram: how many went (and left the app), how many are still saved, and accounts to sign in to again. */
+export type ReelUnsaveResult = { unsaved: number; stillSaved: number; signInAgain: string[] };
 export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number };
 /** A reel's video file, read from its public embed page: `none` when Instagram only offers it on Instagram (licensed music). */
 export type ReelVideo =
@@ -363,6 +365,7 @@ export const Ch = {
   ReelsReorder: 'reels:reorder', // ids
   ReelsMove: 'reels:move', // { ids, categoryId }
   ReelsRemove: 'reels:remove', // ids
+  ReelsUnsave: 'reels:unsave', // ids → ReelUnsaveResult
   ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
   ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
   ReelsVideo: 'reels:video', // shortcode → ReelVideo

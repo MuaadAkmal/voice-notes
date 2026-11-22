@@ -1,4 +1,4 @@
-import type { ImportSummary, ReelAccount, ReelAccountView, ReelFetchResult } from '../../shared/channels';
+import type { ImportSummary, ReelAccount, ReelAccountView, ReelFetchResult, ReelUnsaveResult } from '../../shared/channels';
 import {
   fetchCollections,
   fetchSaved,
@@ -9,6 +9,7 @@ import {
   videoFromInfo,
   type IgCollection,
   type IgResponse,
+  type UnsaveOutcome,
 } from '../../shared/reels/instagram';
 import type { ReelStore } from '../store/reel-store';
 import { isReelVideoUrl } from './video-cache';
@@ -19,6 +20,8 @@ export type InstagramSide = {
   signIn(partition: string): Promise<{ igUserId: string; username: string } | null>;
   signedIn(partition: string): Promise<boolean>;
   clear(partition: string): Promise<void>;
+  /** Presses Instagram's own unsave button on the post, in this session. */
+  unsave(partition: string, shortcode: string): Promise<UnsaveOutcome>;
   /** The collections on the account's Saved page ([] when it can't be read). */
   collections(partition: string): Promise<IgCollection[]>;
   /** Makes API requests the way instagram.com's own pages do, in this session. */
@@ -143,6 +146,47 @@ export function createInstagramAccounts(d: Deps) {
       } finally {
         client.close();
       }
+    },
+
+    /**
+     * Unsaves these reels on Instagram, on every signed-in account that saved each, one press at a time with a
+     * pause between. A reel unsaved everywhere leaves the app too (later fetches skip it); one still saved
+     * somewhere (signed out, a failed press, or no account here saved it) stays.
+     */
+    async unsave(ids: string[]): Promise<ReelUnsaveResult> {
+      const wanted = new Set(ids);
+      const reels = d.store.list().filter((r) => wanted.has(r.id));
+      const views = await this.views();
+      const result: ReelUnsaveResult = { unsaved: 0, stillSaved: 0, signInAgain: [] };
+      const signInAgain = (username: string) => {
+        if (!result.signInAgain.includes(username)) result.signInAgain.push(username);
+      };
+      const gone: string[] = [];
+      let pressed = 0;
+      for (const r of reels) {
+        let everywhere = r.accounts.length > 0;
+        for (const accountId of r.accounts) {
+          const account = views.find((v) => v.id === accountId);
+          if (!account?.signedIn) {
+            everywhere = false;
+            if (account) signInAgain(account.username);
+            continue;
+          }
+          if (pressed++) await d.wait();
+          const outcome = await d.side.unsave(account.partition, r.shortcode).catch((): UnsaveOutcome => 'failed');
+          if (outcome === 'unsaved' || outcome === 'not-saved') d.store.removeSave(accountId, r.shortcode);
+          else {
+            everywhere = false;
+            if (outcome === 'signed-out') signInAgain(account.username);
+          }
+        }
+        if (everywhere) gone.push(r.id);
+        else result.stillSaved++;
+      }
+      if (gone.length) d.store.remove(gone);
+      result.unsaved = gone.length;
+      d.changed();
+      return result;
     },
 
     fetch(id: string): Promise<ReelFetchResult> {

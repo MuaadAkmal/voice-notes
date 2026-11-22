@@ -181,6 +181,13 @@ export class ReelStore {
     this.sqlite.transaction(() => shortcodes.forEach((c) => add.run(accountId, c)))();
   }
 
+  /** This account no longer has this reel saved. */
+  removeSave(accountId: string, shortcode: string): void {
+    this.sqlite
+      .prepare('DELETE FROM reel_saves WHERE account_id = ? AND reel_id = (SELECT id FROM reels WHERE shortcode = ?)')
+      .run(accountId, shortcode);
+  }
+
   /** The accounts that saved this reel. */
   saversOf(shortcode: string): string[] {
     const rows = this.sqlite

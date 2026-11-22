@@ -8,13 +8,14 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { ReelCategory } from '../../../shared/channels';
 
-/** "12 selected · Move to… · Remove · Select all in this tab · Cancel", pinned to the bottom of the page. */
+/** "12 selected · Move to… · Remove · Unsave · Select all in this tab · Cancel", pinned to the bottom of the page. */
 export function SelectionBar({
   count,
   categories,
   onMove,
   onNewCategory,
   onRemove,
+  onUnsave,
   onSelectAll,
   onCancel,
 }: {
@@ -23,6 +24,7 @@ export function SelectionBar({
   onMove: (categoryId: string) => void;
   onNewCategory: () => void;
   onRemove: () => void;
+  onUnsave: () => void;
   onSelectAll: () => void;
   onCancel: () => void;
 }) {
@@ -50,6 +52,9 @@ export function SelectionBar({
       </DropdownMenu>
       <Button size="sm" variant="outline" disabled={count === 0} onClick={onRemove}>
         Remove
+      </Button>
+      <Button size="sm" variant="outline" disabled={count === 0} onClick={onUnsave}>
+        Unsave on Instagram
       </Button>
       <Button size="sm" variant="ghost" onClick={onSelectAll}>
         Select all in this tab

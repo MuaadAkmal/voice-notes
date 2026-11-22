@@ -276,7 +276,7 @@ type DashboardDeps = {
   /** While the reels feed is up, a covered or minimised dashboard isn't throttled, so the next reel still starts. */
   setFeedOpen: (open: boolean) => void;
   /** Instagram accounts signed in to the Reels tab, and fetching what they saved. */
-  instagram: Pick<InstagramAccounts, 'views' | 'signIn' | 'signOut' | 'fetch'>;
+  instagram: Pick<InstagramAccounts, 'views' | 'signIn' | 'signOut' | 'fetch' | 'unsave'>;
   updates: Pick<UpdateService, 'status' | 'check' | 'restart'>;
   /** A new account's first-run screen: shown while get() is true. */
   onboarding: { get(): boolean; finish(): void; testMic(deviceId: string | null): MicTestResult };
@@ -360,6 +360,7 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   handle(Ch.ReelsAddAccount, none, () => d.instagram.signIn());
   handle(Ch.ReelsSignOut, ReelAccountIdSchema, (id) => d.instagram.signOut(id));
   handle(Ch.ReelsFetch, ReelAccountIdSchema, (id) => d.instagram.fetch(id));
+  handle(Ch.ReelsUnsave, ReelIdsSchema, (ids) => d.instagram.unsave(ids));
   reelsEdit(Ch.ReelsSortOther, none, () => {
     if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
     return d.store.reels.sortOther();

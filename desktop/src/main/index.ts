@@ -32,7 +32,7 @@ import { createInstagramAccounts, type InstagramSide } from './reels/instagram-a
 import { createInstagramSide, lockDownSession } from './reels/instagram-session';
 import { allowWebview } from '../shared/reels/instagram-view';
 import { canAutoSort } from '../shared/reels/plan';
-import type { IgResponse } from '../shared/reels/instagram';
+import type { IgResponse, UnsaveOutcome } from '../shared/reels/instagram';
 import { ThumbQueue } from './reels/thumb-queue';
 import { createVideoSource } from './reels/video';
 import { REEL_VIDEO_URL_PATTERNS, VideoCache, withoutReferer } from './reels/video-cache';
@@ -1304,6 +1304,9 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     signIns: [] as ({ igUserId: string; username: string } | null)[],
     /** Saved-posts pages per username, answered in order. */
     pages: {} as Record<string, IgResponse[]>,
+    /** Unsave presses made, as `username shortcode`; `unsaveAnswers[shortcode]` overrides the 'unsaved' answer. */
+    unsaved: [] as string[],
+    unsaveAnswers: {} as Record<string, UnsaveOutcome>,
     /** The collections on each username's Saved page. */
     collections: {} as Record<string, { id: string; name: string }[]>,
     /** Other API paths per username (a collection's posts, media info); anything else answers an empty list. */
@@ -1320,6 +1323,10 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     },
     signedIn: async (partition) => !igTest.signedOut.has(partition),
     clear: async () => {},
+    unsave: async (partition, shortcode) => {
+      igTest.unsaved.push(`${igTest.owners.get(partition)} ${shortcode}`);
+      return igTest.unsaveAnswers[shortcode] ?? 'unsaved';
+    },
     collections: async (partition) => igTest.collections[igTest.owners.get(partition) ?? ''] ?? [],
     client: (partition) => ({
       get: async (p) => {

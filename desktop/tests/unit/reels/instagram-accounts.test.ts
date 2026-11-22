@@ -4,13 +4,14 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createInstagramAccounts, type InstagramSide } from '../../../src/main/reels/instagram-accounts';
 import { NoteStore } from '../../../src/main/store/note-store';
-import { mediaIdOf, SELF_PATH, UNKNOWN_USERNAME, type IgResponse } from '../../../src/shared/reels/instagram';
+import { mediaIdOf, SELF_PATH, UNKNOWN_USERNAME, type IgResponse, type UnsaveOutcome } from '../../../src/shared/reels/instagram';
 
 let store: NoteStore;
-let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; other: Map<string, IgResponse>; closed: number; asked: string[]; broken: boolean; lists: Map<string, { id: string; name: string }[]> };
+let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; other: Map<string, IgResponse>; closed: number; asked: string[]; broken: boolean; lists: Map<string, { id: string; name: string }[]>; unsaved: string[]; unsaveAnswers: Map<string, UnsaveOutcome> };
 let changes: number;
 let progress: { accountId: string; found: number }[];
 let ids: number;
+let waits: number;
 
 const item = (code: string, caption = '') => ({ media: { code, product_type: 'clips', caption: { text: caption }, user: { username: `u_${code}` } } });
 const page = (codes: string[], more: boolean): IgResponse => ({
@@ -23,6 +24,7 @@ beforeEach(() => {
   changes = 0;
   progress = [];
   ids = 0;
+  waits = 0;
   const owner = new Map<string, string>();
   side = {
     signIns: [],
@@ -34,6 +36,8 @@ beforeEach(() => {
     asked: [],
     broken: false,
     lists: new Map(),
+    unsaved: [],
+    unsaveAnswers: new Map(),
     async signIn(partition) {
       const who = side.signIns.shift() ?? null;
       if (who) owner.set(partition, who.username);
@@ -44,6 +48,10 @@ beforeEach(() => {
     },
     async clear(partition) {
       side.cleared.push(partition);
+    },
+    async unsave(partition, shortcode) {
+      side.unsaved.push(`${owner.get(partition)} ${shortcode}`);
+      return side.unsaveAnswers.get(shortcode) ?? 'unsaved';
     },
     async collections(partition) {
       return side.lists.get(owner.get(partition)!) ?? [];
@@ -72,7 +80,7 @@ const make = () =>
     changed: () => void changes++,
     imported: () => {},
     progress: (p) => progress.push(p),
-    wait: async () => {},
+    wait: async () => void waits++,
     now: () => 5000,
   });
 
@@ -255,4 +263,55 @@ it('an account signed in without its username learns it on the next fetch', asyn
   side.pages.set(UNKNOWN_USERNAME, [page([], false)]);
   await ig.fetch(a.id);
   expect(side.asked.filter((x) => x.endsWith(SELF_PATH))).toEqual([]);
+});
+
+/** alice saved AAA01 and BBB02, bob saved BBB02 and CCC03. */
+async function twoAccounts() {
+  const ig = make();
+  side.signIns.push({ igUserId: '111', username: 'alice' }, { igUserId: '222', username: 'bob' });
+  const a = (await ig.signIn())!;
+  const b = (await ig.signIn())!;
+  side.pages.set('alice', [page(['AAA01', 'BBB02'], false)]);
+  side.pages.set('bob', [page(['BBB02', 'CCC03'], false)]);
+  await ig.fetch(a.id);
+  await ig.fetch(b.id);
+  const id = (code: string) => store.reels.list().find((r) => r.shortcode === code)!.id;
+  return { ig, a, b, id };
+}
+
+it('unsaves a reel on every signed-in account that saved it, a pause between, then removes it from the app', async () => {
+  const { ig, id } = await twoAccounts();
+  waits = 0;
+  const result = await ig.unsave([id('AAA01'), id('BBB02')]);
+  expect(result).toEqual({ unsaved: 2, stillSaved: 0, signInAgain: [] });
+  expect(side.unsaved).toEqual(['alice AAA01', 'alice BBB02', 'bob BBB02']);
+  expect(waits).toBe(2);
+  expect(store.reels.list().map((r) => r.shortcode)).toEqual(['CCC03']);
+});
+
+it('a reel that one account saved and is signed out of stays, saying which account to sign in to again', async () => {
+  const { ig, id } = await twoAccounts();
+  side.out.add('persist:ig-id2');
+  const result = await ig.unsave([id('BBB02'), id('CCC03')]);
+  expect(result).toEqual({ unsaved: 0, stillSaved: 2, signInAgain: ['bob'] });
+  // alice's save of BBB02 is gone (pressed), bob's stays: the reel stays, saved by bob.
+  expect(side.unsaved).toEqual(['alice BBB02']);
+  expect(store.reels.list().find((r) => r.shortcode === 'BBB02')!.accounts).toHaveLength(1);
+});
+
+it('a press that fails keeps the reel; one Instagram already shows unsaved counts as done', async () => {
+  const { ig, id } = await twoAccounts();
+  side.unsaveAnswers.set('AAA01', 'failed');
+  side.unsaveAnswers.set('CCC03', 'not-saved');
+  expect(await ig.unsave([id('AAA01'), id('CCC03')])).toEqual({ unsaved: 1, stillSaved: 1, signInAgain: [] });
+  expect(store.reels.list().map((r) => r.shortcode).sort()).toEqual(['AAA01', 'BBB02']);
+});
+
+it('a reel no signed-in account saved can’t be unsaved from here', async () => {
+  const { ig, a, b, id } = await twoAccounts();
+  const reel = id('CCC03');
+  await ig.signOut(b.id);
+  expect(await ig.unsave([reel])).toEqual({ unsaved: 0, stillSaved: 1, signInAgain: [] });
+  expect(side.unsaved).toEqual([]);
+  void a;
 });

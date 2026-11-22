@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import type { Reel, ReelAccountView, ReelCategory, Settings } from '../../../shared/channels';
 import { cleanIpcError } from '../../../shared/format';
 import { rangeSelect, toggle } from '../../../shared/reels/selection';
-import { byAccount, fetchResultText, filterReels, withCounts } from '../../../shared/reels/view';
+import { byAccount, fetchResultText, filterReels, unsaveResultText, withCounts } from '../../../shared/reels/view';
 import { onDropped } from '../dnd';
 import { Avatar } from '../Avatar';
 import { useConfirm } from '../ConfirmDialog';
@@ -164,6 +164,37 @@ export function ReelsPage() {
     if (ids.some((id) => selected.has(id))) endSelection();
     await api.reelsRemove(ids).catch(fail);
   };
+  // Unsaving reels on Instagram (one press at a time, a pause between) can take a while: one at a time.
+  const [unsaving, setUnsaving] = useState(false);
+  const unsave = async (ids: string[]) => {
+    if (unsaving) return toast('Still unsaving the last ones…');
+    const targets = (reels ?? []).filter((r) => ids.includes(r.id));
+    const names = [...new Set(targets.flatMap((r) => r.accounts))].flatMap((id) => accounts.find((a) => a.id === id)?.username ?? []);
+    const ok = await confirm({
+      title: ids.length === 1 ? 'Unsave this reel on Instagram?' : `Unsave ${ids.length} reels on Instagram?`,
+      description:
+        `They come out of Saved${names.length ? ` on ${names.map((n) => `@${n}`).join(', ')}` : ''}, and out of every collection there, ` +
+        'and leave this app. Any still saved afterwards stay here.',
+      confirmLabel: 'Unsave',
+    });
+    if (!ok) return;
+    if (ids.some((id) => selected.has(id))) endSelection();
+    // Watching one of them: on to the next reel that stays.
+    if (playing !== null && ids.includes(playing)) {
+      const at = feed.findIndex((r) => r.id === playing);
+      const next = feed.slice(at + 1).find((r) => !ids.includes(r.id)) ?? feed.slice(0, at).reverse().find((r) => !ids.includes(r.id));
+      setPlaying(next?.id ?? null);
+    }
+    setUnsaving(true);
+    if (ids.length > 1) toast(`Unsaving ${ids.length} reels on Instagram…`);
+    try {
+      toast(unsaveResultText(await api.reelsUnsave(ids)));
+    } catch (e) {
+      fail(e);
+    } finally {
+      setUnsaving(false);
+    }
+  };
   const openExternal = (r: Reel) => api.openExternal(r.url).catch(fail);
   const saveCategory = async (draft: CategoryDraft) => {
     try {
@@ -295,6 +326,7 @@ export function ReelsPage() {
                 onMove={move}
                 onOpenExternal={openExternal}
                 onRemove={remove}
+                onUnsave={unsave}
               />
             ) : (
               <p className="py-16 text-center text-sm text-muted-foreground">{query ? 'No reels match.' : 'No reels here yet.'}</p>
@@ -307,6 +339,7 @@ export function ReelsPage() {
               onMove={(categoryId) => move([...selected], categoryId)}
               onNewCategory={() => setEditing({ mode: 'move-new' })}
               onRemove={() => remove([...selected])}
+              onUnsave={() => unsave([...selected])}
               onSelectAll={() => setSelected((sel) => new Set([...sel, ...shown.map((r) => r.id)]))}
               onCancel={endSelection}
             />
@@ -321,6 +354,7 @@ export function ReelsPage() {
         categories={categories}
         onMove={(id, categoryId) => move([id], categoryId)}
         onOpenExternal={openExternal}
+        onUnsave={(r) => unsave([r.id])}
         onClose={() => setPlaying(null)}
         accounts={accounts}
         onSignIn={addAccount}

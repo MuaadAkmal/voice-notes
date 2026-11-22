@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Reel, ReelFetchResult } from '../../../src/shared/channels';
-import { byAccount, fetchResultText, filterReels, importSummaryText, withCounts } from '../../../src/shared/reels/view';
+import { byAccount, fetchResultText, filterReels, importSummaryText, unsaveResultText, withCounts } from '../../../src/shared/reels/view';
 
 const reel = (r: Partial<Reel>): Reel => ({
   id: r.shortcode ?? 'x',
@@ -85,4 +85,13 @@ it('tells what the collections did', () => {
   expect(fetchResultText({ kind: 'done', found: 4, summary, username: 'alice', fromCollections: { created: [], moved: 1 } })).toBe(
     '@alice: No new reels · 4 already here · 1 moved into your collections',
   );
+});
+it('says how an unsave went', () => {
+  expect(unsaveResultText({ unsaved: 1, stillSaved: 0, signInAgain: [] })).toBe('Unsaved 1 reel on Instagram');
+  expect(unsaveResultText({ unsaved: 3, stillSaved: 0, signInAgain: [] })).toBe('Unsaved 3 reels on Instagram');
+  expect(unsaveResultText({ unsaved: 2, stillSaved: 1, signInAgain: [] })).toBe('Unsaved 2 reels on Instagram · 1 still saved, kept here');
+  expect(unsaveResultText({ unsaved: 0, stillSaved: 2, signInAgain: ['bob', 'eve'] })).toBe(
+    "Couldn't unsave 2 reels: sign in again to @bob, @eve",
+  );
+  expect(unsaveResultText({ unsaved: 0, stillSaved: 1, signInAgain: [] })).toBe("Couldn't unsave 1 reel on Instagram");
 });
