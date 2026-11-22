@@ -37,6 +37,9 @@ import { ThumbQueue } from './reels/thumb-queue';
 import { withAccountPoster } from './reels/poster-fallback';
 import { makeReelPage } from './reels/reel-page';
 import { createReelTranscriber } from './reels/transcriber';
+import { FitnessService } from './fitness/service';
+import { WaterReminders } from './fitness/water';
+import { showWaterReminder, waterShown } from './fitness/notify';
 import { ReelsDigest } from './reels/digest';
 import { digestsShown, showReelsDigest } from './reels/digest-notify';
 import { createVideoSource } from './reels/video';
@@ -1044,6 +1047,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   const secrets = new Secrets(path.join(root, 'secrets.json'), safeStorageCipher);
 
   const syncHolder: { controller?: SyncController } = {}; // set below; the account callback needs it
+  let fitness: FitnessService | null = null; // set once the commands client exists; sync retries its pending meals
   const connectorsHolder: { service?: ConnectorsService } = {};
   const polishedHolder: { service?: PolishedAudio } = {};
   const { sessionStore, supabase } = auth;
@@ -1179,6 +1183,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     onSynced: () => {
       decideFirstRun();
       sweepBlocks();
+      void fitness?.retryPending().catch((err) => log.warn('[fitness] retry failed', err));
     },
     storage: () => syncServer.storage(),
     onStorage: storageSeen,
@@ -1187,6 +1192,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
       if (changes.notes) toDashboard(Ch.NotesChanged);
       if (changes.pages) toDashboard(Ch.PagesChanged);
       if (changes.folders) toDashboard(Ch.FoldersChanged);
+      if (changes.fitness) toDashboard(Ch.FitnessChanged);
     },
   });
   syncHolder.controller = syncController;
@@ -1256,6 +1262,31 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
       fetch: connectorsFetch,
     });
   let commandsClient = makeCommandsClient(SUPABASE_URL);
+  // The Fitness tab: meals estimated by the commands function (Standard and Pro), water reminders on this PC.
+  fitness = new FitnessService({
+    store: store.fitness,
+    nutrition: (text) => commandsClient.nutrition(text),
+    plan: () => settings.lastPlan,
+    now: () => Date.now(),
+    changed: () => toDashboard(Ch.FitnessChanged),
+  });
+  const fitnessService = fitness;
+  let waterNow = () => Date.now();
+  const water = new WaterReminders({
+    now: () => waterNow(),
+    settings: () => settings.fitnessWater,
+    lastWaterAt: () => store.fitness.lastWaterAt(),
+    todayMl: () => fitnessService.todayWaterMl(),
+    targetMl: () => fitnessService.targets()?.waterMl ?? null,
+    busy: () => !micTestAllowed(controller.state, dictation.active),
+    show: (text) =>
+      showWaterReminder(text, {
+        drank: () => fitnessService.addWater(),
+        open: () => showDashboardThen(() => toDashboard(Ch.OpenFitness)),
+      }),
+    timers: { setInterval, clearInterval },
+  });
+  if (!testing) water.start();
   // Undo / Move to… on the pill for what a voice-to-lists command just wrote.
   // The "new" dot on a page that voice commands added to, until it's opened.
   const newLines = new NewLines({
@@ -1596,6 +1627,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
       if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.setBackgroundThrottling(!open);
     },
     instagram,
+    fitness: fitnessService,
   });
 
   app.on('before-quit', () => {
@@ -1610,6 +1642,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     if (reelThumbsStart) clearTimeout(reelThumbsStart);
     reelThumbs?.stop();
     reelsDigest.stop();
+    water.stop();
     posterSource?.close();
     reelVideoSource?.close();
     if (followTimer) clearInterval(followTimer);
@@ -1663,6 +1696,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
         // The Monday digest: check() now (setNow moves its clock); shown: the notifications' texts.
         digest: { check: () => reelsDigest.check(), setNow: (fn: () => number) => void (digestNow = fn), shown: digestsShown },
       },
+      // The water reminder: check() now (setNow moves its clock); shown: the reminders' texts.
+      fitness: { water: { check: () => water.check(), setNow: (fn: () => number) => void (waterNow = fn), shown: waterShown } },
       reminders: {
         fired: firedReminders,
         check: () => reminderScheduler.check(),

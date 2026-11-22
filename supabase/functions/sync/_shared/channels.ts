@@ -1,4 +1,5 @@
 // Types and channel names only: safe to import from sandboxed preloads (no zod).
+import type { FitnessProfile, MealRow, WaterRow } from './fitness/food.ts';
 import type { VoiceState } from './asr/protocol.ts';
 import type { ModelId, TranscribeLanguage, TranscriptionSettings } from './transcription.ts';
 export type Note = {
@@ -108,6 +109,7 @@ export type Settings = {
   reelsAutoSort: boolean; // imported reels go into a matching category (Standard and Pro only)
   reelsDigest: boolean; // the Monday reels notification (and its check for new saves)
   reelsDigestWeek: string | null; // the week (its Monday, YYYY-MM-DD) the digest was last shown for
+  fitnessWater: { on: boolean; everyMin: number; from: string; to: string }; // water reminders on this PC (HH:MM hours)
   lastPlan: string | null; // the plan /usage last reported, so paid features work offline; null = never seen
 };
 
@@ -160,6 +162,21 @@ export type PomodoroSettings = {
 };
 /** A finished focus phase (skipped ones don't count). */
 export type PomodoroSession = { completedAt: number; focusMs: number };
+
+/** The Fitness tab's view of one day (synced records; targets need a profile and a weight). */
+export type FitnessDay = {
+  day: string;
+  meals: MealRow[];
+  water: WaterRow[];
+  waterMl: number;
+  totals: { kcal: number; protein: number; carbs: number; fat: number };
+  targets: { kcal: number; protein: number; waterMl: number } | null;
+  weightKg: number | null;
+  profile: FitnessProfile | null;
+  /** Standard or Pro: typed meals are estimated (else entered by hand). */
+  canEstimate: boolean;
+};
+export type FitnessWeekDay = { day: string; kcal: number; protein: number; weightKg: number | null };
 
 /** Reels tab (this PC only): a category the user sorts saved Instagram reels into. Other is `builtin`. */
 export type ReelCategory = { id: string; name: string; keywords: string[]; position: number; builtin: boolean; count: number };
@@ -378,6 +395,20 @@ export const Ch = {
   ReelsTranscribe: 'reels:transcribe', // ids → ReelTranscribeResult (one reel at a time; on demand only)
   ReelsMakePage: 'reels:make-page', // id → ReelPageResult (transcribes first when it can)
   ReelsSetWatched: 'reels:set-watched', // { ids, watched }
+  FitnessDay: 'fitness:day', // 'YYYY-MM-DD' → FitnessDay
+  FitnessWeek: 'fitness:week', // the last day → FitnessWeekDay[] (7)
+  FitnessLogMeal: 'fitness:log-meal', // text → MealRow (kept, then estimated; Standard and Pro)
+  FitnessRetryMeal: 'fitness:retry-meal', // id → MealRow
+  FitnessAddManual: 'fitness:add-manual', // FoodItem → MealRow (any plan)
+  FitnessItemAmount: 'fitness:item-amount', // { mealId, index, amount } → MealRow
+  FitnessRemoveItem: 'fitness:remove-item', // { mealId, index } → MealRow
+  FitnessMealKind: 'fitness:meal-kind', // { mealId, kind } → MealRow
+  FitnessDeleteMeal: 'fitness:delete-meal', // id
+  FitnessAddWater: 'fitness:add-water', // ml? (default: the profile's glass)
+  FitnessDeleteWater: 'fitness:delete-water', // id
+  FitnessAddWeight: 'fitness:add-weight', // kg
+  FitnessDeleteWeight: 'fitness:delete-weight', // id
+  FitnessSetProfile: 'fitness:set-profile', // profile (without updatedAt) → FitnessProfile
   ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
   ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
   ReelsVideo: 'reels:video', // shortcode → ReelVideo
@@ -404,6 +435,8 @@ export const Ch = {
   RemindersChanged: 'reminders:changed',
   OpenReminders: 'reminders:open', // a notification was clicked: show the Reminders tab
   OpenReelsUnwatched: 'reels:open-unwatched', // the digest was clicked: show Reels, Not watched on
+  FitnessChanged: 'fitness:changed', // meals, water, weights or the profile changed (here or pulled)
+  OpenFitness: 'fitness:open', // a water reminder was clicked: show the Fitness tab
   OnboardingGet: 'onboarding:get', // → boolean: show the first-run screen
   OnboardingChanged: 'onboarding:changed', // → boolean
   OnboardingFinish: 'onboarding:finish', // finished or skipped: the account is onboarded

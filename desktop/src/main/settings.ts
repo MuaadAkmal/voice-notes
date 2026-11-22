@@ -63,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reelsAutoSort: true,
   reelsDigest: true,
   reelsDigestWeek: null,
+  fitnessWater: { on: true, everyMin: 60, from: '09:00', to: '21:00' },
   lastPlan: null,
 };
 

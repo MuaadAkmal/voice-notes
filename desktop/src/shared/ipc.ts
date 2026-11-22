@@ -13,6 +13,7 @@ export * from './channels';
 
 const SourceSchema = z.enum(['mic', 'system', 'both']);
 
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const Span = z.number().int().min(1).max(MAX_SPAN).optional();
 const HomeWidgetSchema = z.discriminatedUnion('type', [
   z.object({
@@ -104,6 +105,7 @@ export const SettingsFieldSchemas = {
   reelsAutoSort: z.boolean(),
   reelsDigest: z.boolean(),
   reelsDigestWeek: z.string().max(20).nullable(),
+  fitnessWater: z.object({ on: z.boolean(), everyMin: z.number().int().min(30).max(180), from: HHMM, to: HHMM }),
   lastPlan: z.string().max(40).nullable(),
 } satisfies { [K in keyof Settings]: z.ZodType<Settings[K]> };
 
@@ -249,6 +251,41 @@ export const ReelReorderSchema = z.array(ReelCategoryIdSchema).max(200);
 export const ReelShortcodeSchema = z.string().regex(/^[A-Za-z0-9_-]{5,40}$/);
 export const ReelAccountIdSchema = z.uuid();
 export const ReelIdSchema = z.uuid();
+const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const MealIndex = z.number().int().min(0).max(29);
+export const FitnessDaySchema = DAY;
+export const FitnessIdSchema = z.uuid();
+export const FitnessMealTextSchema = z.string().trim().min(1).max(1000);
+export const FoodItemSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  quantity: z.string().trim().max(80),
+  grams: z.number().positive().max(5000).optional(),
+  ml: z.number().positive().max(5000).optional(),
+  kcal: z.number().min(0).max(3000),
+  protein: z.number().min(0).max(500),
+  carbs: z.number().min(0).max(500),
+  fat: z.number().min(0).max(500),
+});
+export const FitnessItemAmountSchema = z.object({ mealId: z.uuid(), index: MealIndex, amount: z.number().positive().max(5000) });
+export const FitnessRemoveItemSchema = z.object({ mealId: z.uuid(), index: MealIndex });
+export const FitnessMealKindSchema = z.object({ mealId: z.uuid(), kind: z.enum(['breakfast', 'lunch', 'dinner', 'snack']) });
+export const FitnessWaterSchema = z.number().int().positive().max(5000).optional();
+export const FitnessWeightSchema = z.number().min(20).max(400);
+export const FitnessProfileSchema = z.object({
+  sex: z.enum(['male', 'female']),
+  birthYear: z.number().int().min(1900).max(2100),
+  heightCm: z.number().min(100).max(250),
+  activity: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  goal: z.enum(['lose', 'maintain', 'gain']),
+  targetKg: z.number().min(20).max(400).nullable(),
+  paceKgPerWeek: z.number().min(0).max(1),
+  glassMl: z.number().int().min(100).max(1000),
+  targets: z.object({
+    kcal: z.number().int().min(800).max(6000).optional(),
+    protein: z.number().int().min(10).max(400).optional(),
+    waterMl: z.number().int().min(500).max(8000).optional(),
+  }),
+});
 export const ReelSetWatchedSchema = z.object({ ids: z.array(z.uuid()).min(1).max(5000), watched: z.boolean() });
 export const ReelMoveSchema =z.object({ ids: ReelIdsSchema, categoryId: ReelCategoryIdSchema });
 

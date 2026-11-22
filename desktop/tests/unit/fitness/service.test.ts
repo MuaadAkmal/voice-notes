@@ -1,0 +1,112 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { LimitReached, NeedsPaidPlan } from '../../../src/main/commands/client';
+import { FitnessService } from '../../../src/main/fitness/service';
+import { NoteStore } from '../../../src/main/store/note-store';
+import { Offline } from '../../../src/main/sync/http-server';
+import type { FoodItem } from '../../../src/shared/fitness/food';
+
+const NOON = new Date(2026, 10, 22, 12).getTime();
+const DAY = '2026-11-22';
+const ROTI: FoodItem = { name: 'roti', quantity: '2 rotis ≈ 80 g', grams: 80, kcal: 240, protein: 8, carbs: 40, fat: 4 };
+
+let store: NoteStore;
+let answer: () => Promise<{ items: FoodItem[] }>;
+let calls: string[];
+let plan: string | null;
+let changes: number;
+
+beforeEach(() => {
+  store = NoteStore.open(fs.mkdtempSync(path.join(os.tmpdir(), 'vn-fitsvc-')), () => NOON);
+  store.sync.state.setEnabled(true);
+  answer = async () => ({ items: [ROTI] });
+  calls = [];
+  plan = 'standard';
+  changes = 0;
+});
+afterEach(() => store.close());
+
+const make = () =>
+  new FitnessService({
+    store: store.fitness,
+    nutrition: (text) => (calls.push(text), answer()),
+    plan: () => plan,
+    now: () => NOON,
+    changed: () => void changes++,
+  });
+
+it('logs a meal: kept at once, then estimated and counted', async () => {
+  const meal = await make().logMeal('2 rotis');
+  expect(meal).toMatchObject({ text: '2 rotis', kind: 'lunch', status: 'counted', items: [ROTI], tries: 1 });
+  expect(make().day(DAY).totals).toEqual({ kcal: 240, protein: 8, carbs: 40, fat: 4 });
+  expect(changes).toBeGreaterThanOrEqual(2);
+});
+
+it('Free: refused before anything is kept or sent', async () => {
+  plan = 'free';
+  await expect(make().logMeal('2 rotis')).rejects.toBeInstanceOf(NeedsPaidPlan);
+  plan = null; // never learned: treated as Free
+  await expect(make().logMeal('2 rotis')).rejects.toBeInstanceOf(NeedsPaidPlan);
+  expect(calls).toEqual([]);
+  expect(store.fitness.meals(DAY)).toEqual([]);
+});
+
+it('pending meals retry and count once', async () => {
+  answer = async () => {
+    throw new Offline();
+  };
+  const svc = make();
+  const meal = await svc.logMeal('2 rotis');
+  expect(meal).toMatchObject({ status: 'pending', tries: 0 }); // offline isn't a try
+  answer = async () => ({ items: [ROTI] });
+  await Promise.all([svc.retryPending(), svc.retryPending()]);
+  expect(calls).toEqual(['2 rotis', '2 rotis']); // the first attempt, then one retry (the two retries share it)
+  expect(store.fitness.meals(DAY)).toMatchObject([{ status: 'counted', items: [ROTI] }]);
+  const ops = store.sync.outbox.pending().map((e) => e.op.op);
+  expect(ops).toEqual(['meal.create', 'meal.update']); // the updates merged into one
+});
+
+it('a server failure is a try; three and the meal is failed; the daily limit keeps it pending', async () => {
+  answer = async () => {
+    throw new Error('The lists server had a problem');
+  };
+  const svc = make();
+  await svc.logMeal('dal');
+  await svc.retryPending();
+  await svc.retryPending();
+  expect(store.fitness.meals(DAY)[0]).toMatchObject({ status: 'failed', tries: 3 });
+  await svc.retryPending();
+  expect(calls).toHaveLength(3);
+  answer = async () => {
+    throw new LimitReached();
+  };
+  expect(await svc.logMeal('chai')).toMatchObject({ status: 'pending', tries: 0 });
+});
+
+it('Try again on a failed meal, a new measurement for an item, a manual item, and the meal kind', async () => {
+  const svc = make();
+  const meal = await svc.logMeal('2 rotis');
+  svc.setItemAmount(meal.id, 0, 120);
+  expect(store.fitness.meals(DAY)[0].items[0]).toMatchObject({ grams: 120, kcal: 360 });
+  svc.setMealKind(meal.id, 'dinner');
+  expect(store.fitness.meals(DAY)[0].kind).toBe('dinner');
+  plan = 'free';
+  const manual = svc.addManual({ name: 'apple', quantity: '1 apple ≈ 180 g', grams: 180, kcal: 95, protein: 0.5, carbs: 25, fat: 0.3 });
+  expect(manual).toMatchObject({ text: 'apple', status: 'counted' });
+  expect(svc.day(DAY).totals.kcal).toBe(455);
+});
+
+it('the day: meals, water, totals and the targets from the profile and the latest weight', async () => {
+  const svc = make();
+  expect(svc.day(DAY).targets).toBeNull(); // no profile yet
+  svc.setProfile({ sex: 'male', birthYear: 1996, heightCm: 175, activity: 2, goal: 'maintain', targetKg: null, paceKgPerWeek: 0, glassMl: 250, targets: {} });
+  svc.addWeight(70);
+  svc.addWater();
+  svc.addWater(500);
+  const day = svc.day(DAY);
+  expect(day.targets).toEqual({ kcal: 2556, protein: 112, waterMl: 2500 });
+  expect(day.waterMl).toBe(750);
+  expect(day.weightKg).toBe(70);
+});

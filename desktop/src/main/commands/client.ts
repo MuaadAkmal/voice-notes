@@ -1,4 +1,5 @@
 import type { RemindRequest, RemindResponse, ResolveRequest, ResolveResponse } from '../../shared/commands/protocol';
+import type { FoodItem } from '../../shared/fitness/food';
 import { AuthExpired, NotSignedIn, Offline } from '../sync/http-server';
 
 // The app's side of the `commands` Edge Function (voice to lists). Only main calls it, with the
@@ -8,6 +9,13 @@ import { AuthExpired, NotSignedIn, Offline } from '../sync/http-server';
 export class LimitReached extends Error {
   constructor() {
     super('Daily limit reached');
+  }
+}
+
+/** The account's plan doesn't include this (meal estimates: Standard and Pro). */
+export class NeedsPaidPlan extends Error {
+  constructor() {
+    super('Meal estimates are on the Standard and Pro plans');
   }
 }
 
@@ -42,7 +50,12 @@ export class CommandsClient {
     return this.post('title', { text }, { signal: new AbortController().signal, timeoutMs: 10_000 });
   }
 
-  private async post<T>(route: 'resolve' | 'remind' | 'polish' | 'title', req: unknown, o?: { signal: AbortSignal; timeoutMs: number }): Promise<T> {
+  /** A typed meal as measured items with kcal and macros ([] when it isn't food). Standard and Pro only. */
+  nutrition(text: string): Promise<{ items: FoodItem[] }> {
+    return this.post('nutrition', { text }, { signal: new AbortController().signal, timeoutMs: 20_000 });
+  }
+
+  private async post<T>(route: 'resolve' | 'remind' | 'polish' | 'title' | 'nutrition', req: unknown, o?: { signal: AbortSignal; timeoutMs: number }): Promise<T> {
     const token = await this.d.getToken();
     if (!token) throw new NotSignedIn();
     let res: Response;
@@ -58,6 +71,7 @@ export class CommandsClient {
     }
     if (res.status === 401) throw new AuthExpired();
     if (res.status === 429) throw new LimitReached();
+    if (res.status === 403) throw new NeedsPaidPlan();
     if (!res.ok) throw new Error('The lists server had a problem');
     try {
       return (await res.json()) as T;

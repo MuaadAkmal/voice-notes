@@ -58,6 +58,16 @@ import {
   ReelCategoryIdOnlySchema,
   ReelIdSchema,
   ReelSetWatchedSchema,
+  FitnessDaySchema,
+  FitnessIdSchema,
+  FitnessItemAmountSchema,
+  FitnessMealKindSchema,
+  FitnessMealTextSchema,
+  FitnessProfileSchema,
+  FitnessRemoveItemSchema,
+  FitnessWaterSchema,
+  FitnessWeightSchema,
+  FoodItemSchema,
   ReelIdsSchema,
   ReelMoveSchema,
   ReelShortcodeSchema,
@@ -98,6 +108,7 @@ import type { WavBridge } from './transcription/wav-bridge';
 import type { RemindersService } from './reminders/service';
 import type { InstagramAccounts } from './reels/instagram-accounts';
 import type { ReelTranscriber } from './reels/transcriber';
+import type { FitnessService } from './fitness/service';
 import { isReminder } from '../shared/reminder-command';
 
 type OverlayDeps = {
@@ -284,6 +295,8 @@ type DashboardDeps = {
   makeReelPage: (id: string) => Promise<ReelPageResult>;
   /** Instagram accounts signed in to the Reels tab, and fetching what they saved. */
   instagram: Pick<InstagramAccounts, 'views' | 'signIn' | 'signOut' | 'fetch' | 'unsave'>;
+  /** The Fitness tab. */
+  fitness: FitnessService;
   updates: Pick<UpdateService, 'status' | 'check' | 'restart'>;
   /** A new account's first-run screen: shown while get() is true. */
   onboarding: { get(): boolean; finish(): void; testMic(deviceId: string | null): MicTestResult };
@@ -371,6 +384,20 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   handle(Ch.ReelsTranscribe, ReelIdsSchema, (ids) => d.reelTranscriber.many(ids));
   handle(Ch.ReelsMakePage, ReelIdSchema, (id) => d.makeReelPage(id));
   reelsEdit(Ch.ReelsSetWatched, ReelSetWatchedSchema, ({ ids, watched }) => d.store.reels.setWatched(ids, watched));
+  handle(Ch.FitnessDay, FitnessDaySchema, (day) => d.fitness.day(day));
+  handle(Ch.FitnessWeek, FitnessDaySchema, (day) => d.fitness.week(day));
+  handle(Ch.FitnessLogMeal, FitnessMealTextSchema, (text) => d.fitness.logMeal(text));
+  handle(Ch.FitnessRetryMeal, FitnessIdSchema, (id) => d.fitness.retry(id));
+  handle(Ch.FitnessAddManual, FoodItemSchema, (item) => d.fitness.addManual(item));
+  handle(Ch.FitnessItemAmount, FitnessItemAmountSchema, ({ mealId, index, amount }) => d.fitness.setItemAmount(mealId, index, amount));
+  handle(Ch.FitnessRemoveItem, FitnessRemoveItemSchema, ({ mealId, index }) => d.fitness.removeItem(mealId, index));
+  handle(Ch.FitnessMealKind, FitnessMealKindSchema, ({ mealId, kind }) => d.fitness.setMealKind(mealId, kind));
+  handle(Ch.FitnessDeleteMeal, FitnessIdSchema, (id) => d.fitness.deleteMeal(id));
+  handle(Ch.FitnessAddWater, FitnessWaterSchema, (ml) => d.fitness.addWater(ml));
+  handle(Ch.FitnessDeleteWater, FitnessIdSchema, (id) => d.fitness.deleteWater(id));
+  handle(Ch.FitnessAddWeight, FitnessWeightSchema, (kg) => d.fitness.addWeight(kg));
+  handle(Ch.FitnessDeleteWeight, FitnessIdSchema, (id) => d.fitness.deleteWeight(id));
+  handle(Ch.FitnessSetProfile, FitnessProfileSchema, (p) => d.fitness.setProfile(p));
   reelsEdit(Ch.ReelsSortOther, none, () => {
     if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
     return d.store.reels.sortOther();

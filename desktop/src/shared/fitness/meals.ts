@@ -2,6 +2,9 @@ import type { FoodItem, MealKind, MealRow } from './food';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Meal estimates are on Standard and Pro (the plan last learned; null = never learned, as Free). */
+export const canEstimate = (plan: string | null): boolean => plan === 'standard' || plan === 'pro';
+
 /** The meal a time of day suggests: 4–11 breakfast, 11–16 lunch, 16–18 snack, 18–23 dinner, the small hours a snack. */
 export function mealKindAt(ts: number): MealKind {
   const h = new Date(ts).getHours();
