@@ -186,6 +186,7 @@ const dashboardApi = {
   reelsUnsave: (ids: string[]): Promise<ReelUnsaveResult> => ipcRenderer.invoke(Ch.ReelsUnsave, ids),
   reelsTranscribe: (ids: string[]): Promise<ReelTranscribeResult> => ipcRenderer.invoke(Ch.ReelsTranscribe, ids),
   reelsMakePage: (id: string): Promise<ReelPageResult> => ipcRenderer.invoke(Ch.ReelsMakePage, id),
+  reelsSetWatched: (ids: string[], watched: boolean): Promise<void> => ipcRenderer.invoke(Ch.ReelsSetWatched, { ids, watched }),
   reelsSortOther: (): Promise<number> => ipcRenderer.invoke(Ch.ReelsSortOther),
   reelsAutoSortAllowed: (): Promise<boolean> => ipcRenderer.invoke(Ch.ReelsAutoSortAllowed),
   reelsVideo: (shortcode: string): Promise<ReelVideo> => ipcRenderer.invoke(Ch.ReelsVideo, shortcode),

@@ -176,6 +176,7 @@ export type Reel = {
   media: 'video' | 'image' | 'unknown';
   accounts: string[]; // ids of the signed-in Instagram accounts that saved it; [] once they all signed out
   transcript: string | null; // what's said in it, on demand: null = not transcribed, '' = no speech
+  watchedAt: number | null; // first time it stayed on screen in the player a few seconds; null = not watched yet
 };
 /** An Instagram account signed in to the Reels tab; `fetchedAt` is when its saved reels were last fetched in full. */
 export type ReelAccount = { id: string; username: string; fetchedAt: number | null };
@@ -373,6 +374,7 @@ export const Ch = {
   ReelsUnsave: 'reels:unsave', // ids → ReelUnsaveResult
   ReelsTranscribe: 'reels:transcribe', // ids → ReelTranscribeResult (one reel at a time; on demand only)
   ReelsMakePage: 'reels:make-page', // id → ReelPageResult (transcribes first when it can)
+  ReelsSetWatched: 'reels:set-watched', // { ids, watched }
   ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
   ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
   ReelsVideo: 'reels:video', // shortcode → ReelVideo

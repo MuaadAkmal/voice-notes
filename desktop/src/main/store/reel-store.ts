@@ -26,6 +26,7 @@ type ReelRow = {
   media: Reel['media'];
   accounts: string | null;
   transcript: string | null;
+  watched_at: number | null;
 };
 type AccountRow = { id: string; username: string; fetched_at: number | null };
 // The accounts that saved a reel, in the order they were added (GROUP_CONCAT alone keeps no order).
@@ -58,6 +59,7 @@ const toReel = (r: ReelRow): Reel => ({
   media: r.media,
   accounts: r.accounts ? r.accounts.split(',') : [],
   transcript: r.transcript,
+  watchedAt: r.watched_at,
 });
 
 const toAccount = (r: AccountRow): ReelAccount => ({ id: r.id, username: r.username, fetchedAt: r.fetched_at });
@@ -144,6 +146,13 @@ export class ReelStore {
   /** What's said in it ('' = no speech). */
   setTranscript(id: string, text: string): void {
     this.sqlite.prepare('UPDATE reels SET transcript = ?, transcribed_at = ? WHERE id = ?').run(text, this.now(), id);
+  }
+
+  /** Watched (keeps the first time; a reel watched again doesn't change it) or back to not watched. */
+  setWatched(ids: string[], watched: boolean): void {
+    const set = this.sqlite.prepare('UPDATE reels SET watched_at = CASE WHEN ? THEN COALESCE(watched_at, ?) END WHERE id = ?');
+    const ts = this.now();
+    this.sqlite.transaction(() => ids.forEach((id) => set.run(watched ? 1 : 0, ts, id)))();
   }
 
   /** Signed-in Instagram accounts, in the order they were added. */

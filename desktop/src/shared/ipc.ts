@@ -246,6 +246,7 @@ export const ReelReorderSchema = z.array(ReelCategoryIdSchema).max(200);
 export const ReelShortcodeSchema = z.string().regex(/^[A-Za-z0-9_-]{5,40}$/);
 export const ReelAccountIdSchema = z.uuid();
 export const ReelIdSchema = z.uuid();
+export const ReelSetWatchedSchema = z.object({ ids: z.array(z.uuid()).min(1).max(5000), watched: z.boolean() });
 export const ReelMoveSchema =z.object({ ids: ReelIdsSchema, categoryId: ReelCategoryIdSchema });
 
 export const PomodoroCommandSchema = z.object({ action: z.enum(['start', 'pause', 'resume', 'skip', 'stop']) });

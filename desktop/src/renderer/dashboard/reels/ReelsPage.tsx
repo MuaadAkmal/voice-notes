@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, LogIn, Plus, RefreshCw, Search } from 'lucide-react';
+import { CheckSquare, EyeOff, LogIn, Plus, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Reel, ReelAccountView, ReelCategory, Settings } from '../../../shared/channels';
 import { cleanIpcError } from '../../../shared/format';
@@ -22,6 +22,7 @@ import { useReels } from './useReels';
 const api = window.dashboardApi;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const ACCOUNT_KEY = 'reels.account';
+const UNWATCHED_KEY = 'reels.unwatched';
 const readAccount = () => {
   try {
     return localStorage.getItem(ACCOUNT_KEY) ?? 'all';
@@ -54,6 +55,23 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
+  // Not watched: only reels never opened in the player (remembered for next time).
+  const [unwatchedOnly, setUnwatchedOnly] = useState(() => {
+    try {
+      return localStorage.getItem(UNWATCHED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleUnwatched = () =>
+    setUnwatchedOnly((on) => {
+      try {
+        localStorage.setItem(UNWATCHED_KEY, on ? '0' : '1');
+      } catch {
+        // Only remembered for next time.
+      }
+      return !on;
+    });
   const [playing, setPlaying] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [explainPlan, setExplainPlan] = useState(false);
@@ -109,7 +127,7 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
   const picked = igAccount !== 'all' && accounts.some((a) => a.id === igAccount) ? igAccount : 'all';
   const mine = useMemo(() => byAccount(reels ?? [], picked).filter((r) => !hidden.has(r.id)), [reels, picked, hidden]);
   const tabs = useMemo(() => (picked === 'all' ? categories : withCounts(categories, mine)), [categories, mine, picked]);
-  const shown = useMemo(() => filterReels(mine, tab, query), [mine, tab, query]);
+  const shown = useMemo(() => filterReels(mine, tab, query, unwatchedOnly), [mine, tab, query, unwatchedOnly]);
   useEffect(() => api.onReelsFetchProgress(({ accountId, found }) => setFetching((f) => (accountId in f ? { ...f, [accountId]: found } : f))), []);
   // The feed keeps the tab's order from when it opened: moving the reel you're watching doesn't drop it.
   const [feedIds, setFeedIds] = useState<string[]>([]);
@@ -234,6 +252,10 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
       work([r.id], false);
     }
   };
+  const setWatched = (ids: string[], watched: boolean) => {
+    if (ids.some((id) => selected.has(id))) endSelection();
+    return api.reelsSetWatched(ids, watched).catch(fail);
+  };
   const openExternal = (r: Reel) => api.openExternal(r.url).catch(fail);
   const saveCategory = async (draft: CategoryDraft) => {
     try {
@@ -343,16 +365,22 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
               />
             </div>
           </div>
-          <label className="mt-3 flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm focus-within:ring-2 focus-within:ring-ring">
-            <Search className="h-4 w-4 text-muted-foreground" />
-            <input
-              aria-label="Search reels"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search captions, hashtags and creators"
-              className="min-w-0 flex-1 bg-transparent outline-none"
-            />
-          </label>
+          <div className="mt-3 flex items-center gap-2">
+            <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-3 text-sm focus-within:ring-2 focus-within:ring-ring">
+              <Search className="h-4 w-4 text-muted-foreground" />
+              <input
+                aria-label="Search reels"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search captions, hashtags, creators and transcripts"
+                className="min-w-0 flex-1 bg-transparent outline-none"
+              />
+            </label>
+            <Button size="sm" variant={unwatchedOnly ? 'default' : 'outline'} className="h-9" aria-pressed={unwatchedOnly} onClick={toggleUnwatched}>
+              <EyeOff className="h-4 w-4" />
+              Not watched
+            </Button>
+          </div>
           <div className="mt-3">
             {shown.length ? (
               <ReelGrid
@@ -368,9 +396,12 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
                 onUnsave={unsave}
                 onTranscribe={transcribe}
                 onMakePage={makePage}
+                onSetWatched={setWatched}
               />
             ) : (
-              <p className="py-16 text-center text-sm text-muted-foreground">{query ? 'No reels match.' : 'No reels here yet.'}</p>
+              <p className="py-16 text-center text-sm text-muted-foreground">
+                {query ? 'No reels match.' : unwatchedOnly ? 'You’ve watched everything here.' : 'No reels here yet.'}
+              </p>
             )}
           </div>
           {selecting && (
@@ -399,6 +430,7 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
         onUnsave={(r) => unsave([r.id])}
         onTranscribe={(r) => transcribe([r.id])}
         onMakePage={makePage}
+        onWatched={(r) => void api.reelsSetWatched([r.id], true).catch(() => undefined)}
         working={working}
         onClose={() => setPlaying(null)}
         accounts={accounts}

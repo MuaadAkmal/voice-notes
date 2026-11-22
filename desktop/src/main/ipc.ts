@@ -57,6 +57,7 @@ import {
   ReelAddCategorySchema,
   ReelCategoryIdOnlySchema,
   ReelIdSchema,
+  ReelSetWatchedSchema,
   ReelIdsSchema,
   ReelMoveSchema,
   ReelShortcodeSchema,
@@ -369,6 +370,7 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   handle(Ch.ReelsUnsave, ReelIdsSchema, (ids) => d.instagram.unsave(ids));
   handle(Ch.ReelsTranscribe, ReelIdsSchema, (ids) => d.reelTranscriber.many(ids));
   handle(Ch.ReelsMakePage, ReelIdSchema, (id) => d.makeReelPage(id));
+  reelsEdit(Ch.ReelsSetWatched, ReelSetWatchedSchema, ({ ids, watched }) => d.store.reels.setWatched(ids, watched));
   reelsEdit(Ch.ReelsSortOther, none, () => {
     if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
     return d.store.reels.sortOther();

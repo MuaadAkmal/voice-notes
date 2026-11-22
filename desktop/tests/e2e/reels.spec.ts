@@ -315,3 +315,25 @@ test('a reel is transcribed only when asked, its words are searchable, and Make 
     server.close();
   }
 });
+
+test('a reel on screen a few seconds counts as watched; Not watched hides it; the menu can undo it', async () => {
+  t = await launch();
+  const d = t.dashboard;
+  await signInWithSix();
+  const tiles = d.getByTestId('reel-tile');
+  await expect(d.locator('[data-testid="reel-tile"][data-watched="false"]')).toHaveCount(6);
+
+  await d.getByRole('button', { name: /^@coach_a/ }).click();
+  await expect(d.getByTestId('reel-player')).toContainText('Leg day finisher');
+  await expect(d.getByRole('button', { name: /^@coach_a/ })).toHaveAttribute('data-watched', 'true', { timeout: 8000 });
+  await d.keyboard.press('Escape');
+
+  await d.getByRole('button', { name: 'Not watched' }).click();
+  await expect(tiles).toHaveCount(5);
+  await d.getByRole('button', { name: 'Not watched' }).click();
+  await expect(tiles).toHaveCount(6);
+
+  await d.getByRole('button', { name: /^@coach_a/ }).click({ button: 'right' });
+  await d.getByRole('menuitem', { name: 'Mark as not watched' }).click();
+  await expect(d.locator('[data-testid="reel-tile"][data-watched="false"]')).toHaveCount(6);
+});

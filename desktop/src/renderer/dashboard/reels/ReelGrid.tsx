@@ -30,6 +30,7 @@ type Props = {
   /** On demand only. */
   onTranscribe: (ids: string[]) => void;
   onMakePage: (r: Reel) => void;
+  onSetWatched: (ids: string[], watched: boolean) => void;
 };
 
 type Actions = Omit<Props, 'reels' | 'categories' | 'selected' | 'selecting'> & { targets: (r: Reel) => string[] };
@@ -51,6 +52,7 @@ export function ReelGrid({ reels, categories, selected, selecting, ...handlers }
       onUnsave: (ids) => latest.current.onUnsave(ids),
       onTranscribe: (ids) => latest.current.onTranscribe(ids),
       onMakePage: (r) => latest.current.onMakePage(r),
+      onSetWatched: (ids, watched) => latest.current.onSetWatched(ids, watched),
       // Acting on a tile that is part of the selection acts on the whole selection.
       targets: (r) => (latest.current.selected.has(r.id) ? [...latest.current.selected] : [r.id]),
     }),
@@ -111,6 +113,9 @@ const GridItem = memo(function GridItem({
           <ContextMenuItem onSelect={() => actions.onTranscribe(actions.targets(r))}>Transcribe</ContextMenuItem>
         )}
         <ContextMenuItem onSelect={() => actions.onMakePage(r)}>Make a page</ContextMenuItem>
+        <ContextMenuItem onSelect={() => actions.onSetWatched(actions.targets(r), r.watchedAt === null)}>
+          {r.watchedAt === null ? 'Mark as watched' : 'Mark as not watched'}
+        </ContextMenuItem>
         <ContextMenuSeparator />
         {(r.accounts.length > 0 || selected) && (
           <ContextMenuItem className="text-destructive" onSelect={() => actions.onUnsave(actions.targets(r))}>
@@ -154,6 +159,7 @@ function ReelTile({
       aria-pressed={selecting ? selected : undefined}
       data-testid="reel-tile"
       data-thumb={reel.thumb}
+      data-watched={reel.watchedAt !== null}
       className={cn(
         'group relative aspect-square overflow-hidden bg-muted text-left outline-none focus-visible:ring-2 focus-visible:ring-ring',
         selected && 'ring-2 ring-primary ring-inset',
@@ -174,6 +180,9 @@ function ReelTile({
         <span className="block font-medium">{label}</span>
         <span className="line-clamp-2 text-white/85">{firstLine(reel.caption)}</span>
       </span>
+      {reel.watchedAt === null && !selecting && (
+        <span title="Not watched" className="absolute left-2 top-2 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background/80" />
+      )}
       {selecting && (
         <span
           className={cn(

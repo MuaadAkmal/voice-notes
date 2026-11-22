@@ -18,6 +18,7 @@ const reel = (r: Partial<Reel>): Reel => ({
   media: 'unknown',
   accounts: [],
   transcript: null,
+  watchedAt: null,
   ...r,
 });
 const reels = [
@@ -111,4 +112,12 @@ it('says how transcribing went', () => {
   expect(transcribeResultText({ done: 2, failed: 1, error: 'This reel is no longer on Instagram' })).toBe(
     "Transcribed 2 · 1 couldn't be: This reel is no longer on Instagram",
   );
+});
+
+it('Not watched keeps only reels never watched, within the tab and the search', () => {
+  const some = [reel({ shortcode: 'A', caption: 'pasta', watchedAt: 5 }), reel({ shortcode: 'B', caption: 'pasta' }), reel({ shortcode: 'C', categoryId: 'fb' })];
+  expect(codes(filterReels(some, 'all', '', true))).toEqual(['B', 'C']);
+  expect(codes(filterReels(some, 'all', 'pasta', true))).toEqual(['B']);
+  expect(codes(filterReels(some, 'fb', '', true))).toEqual(['C']);
+  expect(codes(filterReels(some, 'all', ''))).toEqual(['A', 'B', 'C']);
 });

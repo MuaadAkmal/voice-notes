@@ -15,6 +15,8 @@ const MUTED_KEY = 'reels.muted';
 // One wheel gesture (a notch, or a trackpad swipe's burst of events) moves one reel.
 const WHEEL_STEP = 30;
 const WHEEL_LOCK_MS = 450;
+// A reel on screen this long counts as watched.
+const WATCHED_AFTER_MS = 3000;
 
 type Props = {
   /** The reels in feed order (the tab as it was when the feed opened, with their latest details). */
@@ -29,6 +31,8 @@ type Props = {
   /** On demand only: the transcript shows in the side panel once it's back. */
   onTranscribe: (r: Reel) => void;
   onMakePage: (r: Reel) => void;
+  /** The reel stayed on screen a few seconds (only asked for reels not watched yet). */
+  onWatched: (r: Reel) => void;
   /** Reels being transcribed or made into a page right now. */
   working: Set<string>;
   onClose: () => void;
@@ -50,7 +54,7 @@ const readMuted = () => {
  * starts the next (passing over ones deleted from Instagram); licensed-music reels play on Instagram's own page.
  * It keeps playing behind other windows.
  */
-export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onTranscribe, onMakePage, working, onClose, accounts, onSignIn }: Props) {
+export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onTranscribe, onMakePage, onWatched, working, onClose, accounts, onSignIn }: Props) {
   const open = activeId !== null;
   const at = Math.max(0, reels.findIndex((r) => r.id === activeId));
   const reel = open ? reels[at] : undefined;
@@ -110,6 +114,17 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
   }, [video, arrivedBy, at, reels.length, go]);
 
   useEffect(() => setFailed(null), [activeId]);
+
+  // A few seconds on screen marks it watched (once).
+  const watched = useRef(onWatched);
+  watched.current = onWatched;
+  const unwatched = reel !== undefined && reel.watchedAt === null;
+  useEffect(() => {
+    if (!reel || !unwatched) return;
+    const timer = setTimeout(() => watched.current(reel), WATCHED_AFTER_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reel shown, not on every detail change
+  }, [reel?.id, unwatched]);
 
   const toggleMute = useCallback(() => {
     setMuted((m) => {

@@ -156,7 +156,7 @@ it('migrating gives thumbnails that failed or were gone one more round, and star
   store = NoteStore.open(dir, () => 1000);
   const byCode = new Map(store.reels.list().map((r) => [r.shortcode, r]));
   expect(['FAIL1', 'GONE1', 'READY'].map((c) => byCode.get(c)!.thumb)).toEqual(['pending', 'pending', 'ready']);
-  expect([...byCode.values()].every((r) => r.transcript === null)).toBe(true);
+  expect([...byCode.values()].every((r) => r.transcript === null && r.watchedAt === null)).toBe(true);
   const check = new Database(path.join(dir, 'voice-notes.sqlite'));
   expect(check.prepare("SELECT thumb, thumb_tries FROM reels WHERE shortcode = 'HIDDEN'").get()).toEqual({ thumb: 'failed', thumb_tries: 3 });
   expect(check.prepare("SELECT thumb_tries FROM reels WHERE shortcode = 'FAIL1'").get()).toEqual({ thumb_tries: 0 });
@@ -169,4 +169,18 @@ it('still makes the page when transcribing fails, and says why', async () => {
   const page = store.pages.get(result.pageId)!;
   expect(page.title).toBe('Reel by @chef');
   expect(page.body).not.toContain('Transcript');
+});
+
+it('a reel is watched once (the first time is kept) and can go back to not watched', () => {
+  let now = 1000;
+  store.close();
+  store = NoteStore.open(fs.mkdtempSync(path.join(os.tmpdir(), 'vn-watch-')), () => now);
+  store.reels.import([reel('AAA01'), reel('BBB02')], new Map(), false);
+  const [a, b] = [idOf('AAA01'), idOf('BBB02')];
+  store.reels.setWatched([a], true);
+  now = 2000;
+  store.reels.setWatched([a, b], true);
+  expect([store.reels.get(a)!.watchedAt, store.reels.get(b)!.watchedAt]).toEqual([1000, 2000]);
+  store.reels.setWatched([a], false);
+  expect([store.reels.get(a)!.watchedAt, store.reels.get(b)!.watchedAt]).toEqual([null, 2000]);
 });

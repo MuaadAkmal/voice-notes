@@ -200,6 +200,8 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE reels ADD COLUMN transcript TEXT;
    ALTER TABLE reels ADD COLUMN transcribed_at INTEGER;
    UPDATE reels SET thumb = 'pending', thumb_tries = 0 WHERE thumb IN ('failed', 'gone') AND removed_at IS NULL;`,
+  // When a reel was first watched in the player (NULL = not yet): the tiles' dot and the Not watched filter.
+  `ALTER TABLE reels ADD COLUMN watched_at INTEGER;`,
 ];
 
 export function migrate(db: Database.Database): void {

@@ -1,9 +1,12 @@
 import type { ImportSummary, Reel, ReelCategory, ReelFetchKind, ReelFetchResult, ReelTranscribeResult, ReelUnsaveResult } from '../channels';
 import { normalize } from '../search';
 
-/** The tab ('all' or a category id), then the search box: every word must appear in the caption, hashtags, creator or transcript. */
-export function filterReels(reels: Reel[], tab: string, query: string): Reel[] {
-  const inTab = tab === 'all' ? reels : reels.filter((r) => r.categoryId === tab);
+/**
+ * The tab ('all' or a category id), Not watched, then the search box: every word must appear in the caption, hashtags,
+ * creator or transcript.
+ */
+export function filterReels(reels: Reel[], tab: string, query: string, unwatchedOnly = false): Reel[] {
+  const inTab = reels.filter((r) => (tab === 'all' || r.categoryId === tab) && (!unwatchedOnly || r.watchedAt === null));
   const words = normalize(query).replace(/[#@]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 0) return inTab;
   return inTab.filter((r) => {
