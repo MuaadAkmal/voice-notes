@@ -167,6 +167,7 @@ export function App() {
                 onOpenConnectors={() => navigate({ kind: 'connectors' })}
                 onOpenReminders={() => navigate({ kind: 'reminders' })}
                 onWatchReels={watchReels}
+                onOpenFitness={() => navigate({ kind: 'fitness' })}
               />
             ) : view.kind === 'dictation' ? (
               <DictationPage />

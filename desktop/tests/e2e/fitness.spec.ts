@@ -76,6 +76,28 @@ test('the profile sets the targets; a typed meal becomes measured items that res
   await expect(d.getByTestId('meal')).toHaveCount(4);
   await expect(d.getByTestId('meter-calories')).toContainText('≈ 650'); // 250 + 4 items × 100
   await d.screenshot({ path: '.superpowers/shots/fitness-day.png' });
+
+  // Past the protein target is a win: green, while calories under target stay as they are.
+  await d.getByRole('button', { name: 'Add by hand' }).click();
+  await d.getByLabel('Food').fill('whey');
+  await d.getByLabel('Calories').fill('120');
+  await d.getByLabel('Protein').fill('60');
+  await d.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(d.getByTestId('meter-protein')).toContainText('≈ 125');
+  await expect(d.getByTestId('meter-protein').locator('[data-tone]')).toHaveAttribute('data-tone', 'success');
+  await expect(d.getByTestId('meter-calories').locator('[data-tone]')).toHaveAttribute('data-tone', 'primary');
+
+  // The Fitness today card on Home: today's numbers, and + Glass.
+  await d.getByRole('button', { name: /^Home/ }).click();
+  await d.getByRole('button', { name: 'Add widget' }).click();
+  const dialog = d.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Fitness today', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add widget' }).click();
+  const card = d.getByTestId('fitness-widget');
+  await expect(card).toContainText('≈ 125 / 112');
+  await card.getByRole('button', { name: 'Glass' }).click();
+  await expect(card).toContainText('0.5 / 2.5');
+  await d.screenshot({ path: '.superpowers/shots/fitness-widget.png' });
 });
 
 test('Free: typing a meal explains the plan instead of sending it; adding by hand works', async () => {

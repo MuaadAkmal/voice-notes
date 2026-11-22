@@ -8,6 +8,7 @@ import {
   hasCalendar,
   hasReminders,
   hasReels,
+  hasFitness,
   moveWidget,
   removeWidget,
   resizeWidget,
@@ -22,6 +23,7 @@ import { QuickAddWidget } from './widgets/QuickAddWidget';
 import { CalendarWidget } from './widgets/CalendarWidget';
 import { RemindersWidget } from './widgets/RemindersWidget';
 import { ReelsWidget } from './widgets/ReelsWidget';
+import { FitnessWidget } from './widgets/FitnessWidget';
 import { todayTitle } from '../../shared/calendar-format';
 import { NewDot, useNewLines } from './NewLines';
 import { Button } from '@/components/ui/button';
@@ -61,9 +63,17 @@ type Props = {
   onOpenReminders: () => void;
   /** Reels, with Not watched on. */
   onWatchReels: () => void;
+  onOpenFitness: () => void;
 };
 
-export function HomePage({ pages, onOpenPage, onOpenConnectors, onOpenReminders, onWatchReels }: Props) {
+export function HomePage({ pages, onOpenPage, onOpenConnectors, onOpenReminders, onWatchReels, onOpenFitness }: Props) {
+  // Fitness today is offered while the Fitness tab is on (Connectors page).
+  const [fitnessOn, setFitnessOn] = useState(false);
+  useEffect(() => {
+    const load = () => void window.dashboardApi.getSettings().then((s) => setFitnessOn(s.fitnessTab));
+    load();
+    return window.dashboardApi.onSettingsChanged(load);
+  }, []);
   const { widgets, save, run } = useHomeWidgets();
   const newLines = useNewLines();
   // The card a widget is being dragged over.
@@ -129,7 +139,7 @@ export function HomePage({ pages, onOpenPage, onOpenConnectors, onOpenReminders,
   };
   // A widget whose page isn't known (not loaded yet, or just deleted) renders nothing; the calendar has none.
   const shown = widgets.flatMap((w): { widget: HomeWidget; page: Page | null }[] => {
-    if (w.type === 'calendar' || w.type === 'reminders' || w.type === 'reels') return [{ widget: w, page: null }];
+    if (w.type === 'calendar' || w.type === 'reminders' || w.type === 'reels' || w.type === 'fitness') return [{ widget: w, page: null }];
     const page = pages?.find((p) => p.id === w.pageId);
     return page ? [{ widget: w, page }] : [];
   });
@@ -197,7 +207,7 @@ export function HomePage({ pages, onOpenPage, onOpenConnectors, onOpenReminders,
               dropping={dropId === widget.id}
               dropProps={dropProps(widget.id)}
               // A card is named by its page, the same name voice commands use.
-              title={page?.title ?? (widget.type === 'reminders' ? 'Upcoming reminders' : widget.type === 'reels' ? 'Reels this week' : todayTitle(new Date()))}
+              title={page?.title ?? (widget.type === 'reminders' ? 'Upcoming reminders' : widget.type === 'reels' ? 'Reels this week' : widget.type === 'fitness' ? 'Fitness today' : todayTitle(new Date()))}
               newCount={page ? newLines[page.id] : undefined}
               onTitleClick={page ? () => onOpenPage(page.id) : undefined}
               onOpenPage={page ? () => onOpenPage(page.id) : undefined}
@@ -210,6 +220,7 @@ export function HomePage({ pages, onOpenPage, onOpenConnectors, onOpenReminders,
               {widget.type === 'calendar' && <CalendarWidget onOpenConnectors={onOpenConnectors} />}
               {widget.type === 'reminders' && <RemindersWidget onOpenReminders={onOpenReminders} />}
               {widget.type === 'reels' && <ReelsWidget onWatchUnwatched={onWatchReels} />}
+              {widget.type === 'fitness' && <FitnessWidget onOpenFitness={onOpenFitness} />}
             </WidgetCard>
           ))}
         </div>
@@ -222,6 +233,7 @@ export function HomePage({ pages, onOpenPage, onOpenConnectors, onOpenReminders,
         hasCalendar={hasCalendar(widgets)}
         hasReminders={hasReminders(widgets)}
         hasReels={hasReels(widgets)}
+        offerFitness={fitnessOn && !hasFitness(widgets)}
         onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}
         onAdd={(w) => save((cur) => addWidget(cur, w))}
       />

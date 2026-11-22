@@ -79,7 +79,7 @@ export function FitnessPage() {
 
       <section className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="fitness-summary">
         <Meter label="Calories" value={data.totals.kcal} target={t?.kcal} unit="kcal" estimate />
-        <Meter label="Protein" value={data.totals.protein} target={t?.protein} unit="g" estimate />
+        <Meter label="Protein" value={data.totals.protein} target={t?.protein} unit="g" estimate overIsGood />
         <Meter label="Carbs" value={data.totals.carbs} unit="g" estimate />
         <Meter label="Fat" value={data.totals.fat} unit="g" estimate />
       </section>
@@ -90,7 +90,7 @@ export function FitnessPage() {
           <p className="text-sm font-medium tabular-nums" data-testid="water-total">
             {+(data.waterMl / 1000).toFixed(2)} L{t ? ` / ${+(t.waterMl / 1000).toFixed(2)} L` : ''}
           </p>
-          <Bar value={data.waterMl} target={t?.waterMl} />
+          <Bar value={data.waterMl} target={t?.waterMl} overIsGood />
         </div>
         <Button size="sm" onClick={() => api.fitnessAddWater().catch(fail)} disabled={!isToday}>
           <Plus className="h-4 w-4" />
@@ -169,7 +169,22 @@ export function FitnessPage() {
   );
 }
 
-function Meter({ label, value, target, unit, estimate }: { label: string; value: number; target?: number; unit: string; estimate?: boolean }) {
+function Meter({
+  label,
+  value,
+  target,
+  unit,
+  estimate,
+  overIsGood,
+}: {
+  label: string;
+  value: number;
+  target?: number;
+  unit: string;
+  estimate?: boolean;
+  /** Past the target is a win (protein, water), not too much (calories). */
+  overIsGood?: boolean;
+}) {
   return (
     <div className="rounded-xl border bg-card p-3" data-testid={`meter-${label.toLowerCase()}`}>
       <p className="text-xs text-muted-foreground">{label}</p>
@@ -180,17 +195,19 @@ function Meter({ label, value, target, unit, estimate }: { label: string; value:
           {target ? ` / ${round(target)}` : ''} {unit}
         </span>
       </p>
-      {target !== undefined && <Bar value={value} target={target} />}
+      {target !== undefined && <Bar value={value} target={target} overIsGood={overIsGood} />}
     </div>
   );
 }
 
-function Bar({ value, target }: { value: number; target?: number }) {
+/** Progress to a target: past it is green when that's a win (protein, water), red when it's too much (calories). */
+export function Bar({ value, target, overIsGood }: { value: number; target?: number; overIsGood?: boolean }) {
   if (!target) return null;
   const pct = Math.min(100, (value / target) * 100);
+  const tone = overIsGood ? (value >= target ? 'bg-success' : 'bg-primary') : value > target ? 'bg-destructive' : 'bg-primary';
   return (
-    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-      <div className={`h-full rounded-full ${value > target ? 'bg-destructive' : 'bg-primary'}`} style={{ width: `${pct}%` }} />
+    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" data-tone={tone.slice(3)}>
+      <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
     </div>
   );
 }

@@ -34,6 +34,8 @@ type Props = {
   hasReminders: boolean;
   /** Home already has the Reels this week card (only ever one). */
   hasReels: boolean;
+  /** Offer Fitness today: the tab is on (Connectors) and Home has no such card yet. */
+  offerFitness: boolean;
   onOpenChange: (open: boolean) => void;
   /** Saves the widget; the dialog stays open until it resolves. */
   onAdd: (w: HomeWidget) => Promise<void>;
@@ -49,6 +51,7 @@ export function AddWidgetDialog({
   hasCalendar,
   hasReminders,
   hasReels,
+  offerFitness,
   onOpenChange,
   onAdd,
 }: Props) {
@@ -71,7 +74,7 @@ export function AddWidgetDialog({
   }, [open]);
 
   const creating = pageId === NEW_PAGE;
-  const pageless = type === 'calendar' || type === 'reminders' || type === 'reels';
+  const pageless = type === 'calendar' || type === 'reminders' || type === 'reels' || type === 'fitness';
   const valid =
     pageless ||
     ((creating
@@ -82,7 +85,7 @@ export function AddWidgetDialog({
     if (!valid || busy) return;
     setBusy(true);
     try {
-      if (type === 'calendar' || type === 'reminders' || type === 'reels') {
+      if (type === 'calendar' || type === 'reminders' || type === 'reels' || type === 'fitness') {
         await onAdd({ id: crypto.randomUUID(), type });
         onOpenChange(false);
         return;
@@ -134,6 +137,7 @@ export function AddWidgetDialog({
                 ...(hasCalendar ? [] : ([['calendar', "Today's calendar"]] as const)),
                 ...(hasReminders ? [] : ([['reminders', 'Reminders']] as const)),
                 ...(hasReels ? [] : ([['reels', 'Reels this week']] as const)),
+                ...(offerFitness ? ([['fitness', 'Fitness today']] as const) : []),
               ] as const
             ).map(([value, text]) => (
               <button
@@ -148,7 +152,11 @@ export function AddWidgetDialog({
             ))}
           </div>
 
-          {type === 'reels' ? (
+          {type === 'fitness' ? (
+            <p className="text-sm text-muted-foreground">
+              Today's calories, protein and water against your targets, with a button to log a glass.
+            </p>
+          ) : type === 'reels' ? (
             <p className="text-sm text-muted-foreground">
               The reels you saved this week, how many you haven't watched, and a button to watch them.
             </p>

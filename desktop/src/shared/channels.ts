@@ -62,6 +62,7 @@ export type HomeWidget = (
   | { id: string; type: 'calendar'; pageId?: never } // Today's calendar: no page, at most one
   | { id: string; type: 'reminders'; pageId?: never } // Upcoming reminders (this PC's): no page, at most one
   | { id: string; type: 'reels'; pageId?: never } // Reels this week (this PC's): no page, at most one
+  | { id: string; type: 'fitness'; pageId?: never } // Fitness today (synced records): no page, at most one
 ) & { w?: number; h?: number; locked?: true }; // locked: the built-in Review later card, never removed
 
 export type Settings = {

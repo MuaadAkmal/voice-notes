@@ -28,6 +28,7 @@ const HomeWidgetSchema = z.discriminatedUnion('type', [
   z.object({ id: z.uuid(), type: z.literal('calendar'), w: Span, h: Span }),
   z.object({ id: z.uuid(), type: z.literal('reminders'), w: Span, h: Span }),
   z.object({ id: z.uuid(), type: z.literal('reels'), w: Span, h: Span }),
+  z.object({ id: z.uuid(), type: z.literal('fitness'), w: Span, h: Span }),
 ]);
 
 const TranscriptionSchema = z

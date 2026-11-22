@@ -6,6 +6,7 @@ import {
   builtInPageId,
   canAdd,
   hasCalendar,
+  hasFitness,
   hasReels,
   hasReminders,
   ensureLocked,
@@ -237,5 +238,18 @@ describe('the reels widget', () => {
     expect(pruneWidgets([reels(), page('a', p1)], [p1])).toEqual([reels()]);
     expect(keepExisting([reels()], [])).toEqual([reels()]);
     expect(widgetSize(reels())).toEqual({ w: 1, h: 2 });
+  });
+});
+
+describe('the fitness widget', () => {
+  const fit = (id = 'f'): HomeWidget => ({ id, type: 'fitness' });
+
+  it('a second fitness card is refused; it is kept like the other page-less cards; it defaults to 1×3', () => {
+    const one = addWidget([], fit('f1'));
+    expect(hasFitness(one)).toBe(true);
+    expect(addWidget(one, fit('f2'))).toEqual(one);
+    expect(pruneWidgets([fit(), page('a', p1)], [p1])).toEqual([fit()]);
+    expect(keepExisting([fit()], [])).toEqual([fit()]);
+    expect(widgetSize(fit())).toEqual({ w: 1, h: 3 });
   });
 });
