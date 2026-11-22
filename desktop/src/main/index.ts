@@ -1274,7 +1274,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   let waterNow = () => Date.now();
   const water = new WaterReminders({
     now: () => waterNow(),
-    settings: () => settings.fitnessWater,
+    // Only while the Fitness tab is switched on (Connectors page).
+    settings: () => ({ ...settings.fitnessWater, on: settings.fitnessWater.on && settings.fitnessTab }),
     lastWaterAt: () => store.fitness.lastWaterAt(),
     todayMl: () => fitnessService.todayWaterMl(),
     targetMl: () => fitnessService.targets()?.waterMl ?? null,

@@ -24,7 +24,7 @@ async function open(lastPlan: string) {
     h.commands.useServer(url);
     h.commands.useToken(async () => 'test-token');
   }, commands.url);
-  await t.dashboard.evaluate((p) => window.dashboardApi.setSettings({ lastPlan: p }), lastPlan);
+  await t.dashboard.evaluate((p) => window.dashboardApi.setSettings({ lastPlan: p, fitnessTab: true }), lastPlan);
   await t.dashboard.getByRole('button', { name: /^Fitness/ }).click();
   return t.dashboard;
 }
@@ -106,4 +106,32 @@ test('the water reminder comes an interval after the last glass, inside the waki
     return { early: check(at(9, 30)), due: check(at(10, 0)), again: check(at(10, 30)), night: check(at(22)), shown: [...h.fitness.water.shown] };
   });
   expect(result).toEqual({ early: false, due: true, again: false, night: false, shown: ['Time for water · 0.3 / 2.5 L'] });
+});
+
+test('Fitness is off until switched on in Connectors; switching it off leaves the tab', async () => {
+  t = await launch();
+  const d = t.dashboard;
+  const tab = d.getByRole('button', { name: /^Fitness/ });
+  await expect(d.getByRole('button', { name: /^Reels/ })).toBeVisible();
+  await expect(tab).toHaveCount(0);
+  // Water reminders don't run while it's off.
+  expect(await t.app.evaluate(() => {
+    const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const x = new Date();
+    x.setHours(12, 0, 0, 0);
+    h.fitness.water.setNow(() => x.getTime());
+    return h.fitness.water.check();
+  })).toBe(false);
+
+  await d.getByRole('button', { name: /^Connectors/ }).click();
+  await d.getByRole('switch', { name: 'Fitness tab' }).click();
+  await expect(tab).toBeVisible();
+  await tab.click();
+  await expect(d.getByRole('dialog', { name: 'Profile & targets' })).toBeVisible();
+  await d.keyboard.press('Escape');
+  await expect(d.getByRole('heading', { name: 'Fitness' })).toBeVisible();
+
+  await t.dashboard.evaluate(() => window.dashboardApi.setSettings({ fitnessTab: false }));
+  await expect(tab).toHaveCount(0);
+  await expect(d.getByRole('heading', { name: 'Fitness' })).toHaveCount(0);
 });

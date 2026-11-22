@@ -84,6 +84,14 @@ export function App() {
   };
   useEffect(() => api.onOpenReelsUnwatched(watchReels), []);
   useEffect(() => api.onOpenFitness(() => navigate({ kind: 'fitness' })), []);
+  // Fitness switched off (Connectors page) while it's open: back Home.
+  useEffect(
+    () =>
+      api.onSettingsChanged(() =>
+        void api.getSettings().then((s) => !s.fitnessTab && setView((v) => (v.kind === 'fitness' ? { kind: 'home' } : v))),
+      ),
+    [],
+  );
 
   useEffect(() => {
     loadNotes();

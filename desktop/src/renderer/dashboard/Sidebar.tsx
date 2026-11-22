@@ -67,6 +67,13 @@ export function Sidebar({ view, onSelect, folders, pages, counts, onNewPage, onO
   const toast = useToast();
   // The Calendar tab is there only while Google Calendar is connected.
   const calendarOn = useConnectors()?.state === 'connected';
+  // Fitness is opt-in (Connectors page).
+  const [fitnessOn, setFitnessOn] = useState(false);
+  useEffect(() => {
+    const load = () => void api.getSettings().then((s) => setFitnessOn(s.fitnessTab));
+    load();
+    return api.onSettingsChanged(load);
+  }, []);
   const [expanded, setExpanded] = useState(loadExpanded);
   const [editing, setEditing] = useState<Editing>(null);
   // Set when a menu action opens an inline input, so the menu doesn't hand focus back and blur it.
@@ -428,12 +435,14 @@ export function Sidebar({ view, onSelect, folders, pages, counts, onNewPage, onO
           onClick={() => onSelect({ kind: 'pomodoro' })}
           icon={<Timer className="h-4 w-4 shrink-0" strokeWidth={1.8} />}
         />
-        <NavItem
-          label="Fitness"
-          active={view.kind === 'fitness'}
-          onClick={() => onSelect({ kind: 'fitness' })}
-          icon={<Dumbbell className="h-4 w-4 shrink-0" strokeWidth={1.8} />}
-        />
+        {fitnessOn && (
+          <NavItem
+            label="Fitness"
+            active={view.kind === 'fitness'}
+            onClick={() => onSelect({ kind: 'fitness' })}
+            icon={<Dumbbell className="h-4 w-4 shrink-0" strokeWidth={1.8} />}
+          />
+        )}
         <NavItem
           label="Reels"
           active={view.kind === 'reels'}

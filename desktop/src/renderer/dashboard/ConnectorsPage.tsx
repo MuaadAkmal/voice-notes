@@ -17,6 +17,7 @@ export function ConnectorsPage() {
         <VoiceToCalendar />
         <VoiceToLists />
         <LanguageLearner />
+        <FitnessTab />
       </div>
     </div>
   );
@@ -125,6 +126,38 @@ function LanguageLearner() {
         onCheckedChange={(v) => {
           setOn(v);
           void api.setSettings({ languageLearner: v });
+        }}
+      />
+    </div>
+  );
+}
+
+/** The Fitness tab: water reminders, calories and protein. Off until switched on here. Per PC. */
+function FitnessTab() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    const load = () => api.getSettings().then((s) => setOn(s.fitnessTab));
+    load();
+    return api.onSettingsChanged(load);
+  }, []);
+  if (on === null) return null;
+
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border bg-card p-5">
+      <div className="min-w-0 flex-1">
+        <div className="text-base font-medium">Fitness</div>
+        <div className="mt-0.5 text-sm text-muted-foreground">
+          A Fitness tab with water reminders, and calories and protein against targets from your profile. Type what you ate
+          and it's estimated for you (Standard and Pro; meals are sent to Groq while signed in). Synced to your other
+          devices; turning the tab off keeps your records.
+        </div>
+      </div>
+      <Switch
+        aria-label="Fitness tab"
+        checked={on}
+        onCheckedChange={(v) => {
+          setOn(v);
+          void api.setSettings({ fitnessTab: v });
         }}
       />
     </div>

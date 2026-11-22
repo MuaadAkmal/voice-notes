@@ -105,6 +105,7 @@ export const SettingsFieldSchemas = {
   reelsAutoSort: z.boolean(),
   reelsDigest: z.boolean(),
   reelsDigestWeek: z.string().max(20).nullable(),
+  fitnessTab: z.boolean(),
   fitnessWater: z.object({ on: z.boolean(), everyMin: z.number().int().min(30).max(180), from: HHMM, to: HHMM }),
   lastPlan: z.string().max(40).nullable(),
 } satisfies { [K in keyof Settings]: z.ZodType<Settings[K]> };
