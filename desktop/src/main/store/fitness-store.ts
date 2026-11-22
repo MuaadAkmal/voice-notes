@@ -48,10 +48,10 @@ export class FitnessStore {
     return row && toMeal(row);
   }
 
-  /** Meals typed but not estimated yet, oldest first (retried when the route can answer). */
+  /** Meals typed on this PC and not estimated yet, oldest first (another PC estimates its own). */
   pendingMeals(): MealRow[] {
     const rows = this.sqlite
-      .prepare("SELECT * FROM fitness_meals WHERE deleted_at IS NULL AND status = 'pending' ORDER BY at, id")
+      .prepare("SELECT * FROM fitness_meals WHERE deleted_at IS NULL AND status = 'pending' AND mine = 1 ORDER BY at, id")
       .all() as MealRecord[];
     return rows.map(toMeal);
   }
@@ -60,7 +60,7 @@ export class FitnessStore {
     const row: MealRow = { ...m, id: this.newId(), updatedAt: this.now() };
     this.sqlite.transaction(() => {
       this.sqlite
-        .prepare('INSERT INTO fitness_meals (id, at, kind, text, status, tries, items, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .prepare('INSERT INTO fitness_meals (id, at, kind, text, status, tries, items, updated_at, mine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)')
         .run(row.id, row.at, row.kind, row.text, row.status, row.tries, JSON.stringify(row.items), row.updatedAt);
       this.outbox.record({ op: 'meal.create', id: row.id, row }, 0);
     })();

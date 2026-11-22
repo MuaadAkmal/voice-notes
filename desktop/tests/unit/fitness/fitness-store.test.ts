@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { NoteStore } from '../../../src/main/store/note-store';
+import { applyPull } from '../../../src/main/sync/apply';
+import type { ServerRow } from '../../../src/shared/sync/protocol';
 import type { FitnessProfile } from '../../../src/shared/fitness/food';
 
 let store: NoteStore;
@@ -70,4 +72,12 @@ it('the profile is one row, set and replaced', () => {
   expect(store.fitness.profile()).toEqual({ ...PROFILE, heightCm: 176, updatedAt: clock });
   // Both sets wait as one change: the latest profile.
   expect(store.sync.outbox.pending().map((e) => e.op)).toEqual([{ op: 'fitness.set', id: 'profile', row: { ...PROFILE, heightCm: 176, updatedAt: clock } }]);
+});
+
+it('pending meals are only the ones typed on this PC: another PC estimates its own', () => {
+  store.fitness.addMeal({ at: at(22, 9), kind: 'breakfast', text: 'mine', status: 'pending', tries: 0, items: [] });
+  const theirs = { id: 'theirs', at: at(22, 10), kind: 'breakfast', text: 'theirs', status: 'pending', tries: 0, items: [], updatedAt: 1 };
+  applyPull(store, { cursor: 5, hasMore: false, prefs: [], rows: [{ entity: 'meal', id: 'theirs', version: 5, deleted: false, data: theirs } as ServerRow] }, () => {});
+  expect(store.fitness.meals('2026-11-22').map((m) => m.text)).toEqual(['mine', 'theirs']);
+  expect(store.fitness.pendingMeals().map((m) => m.text)).toEqual(['mine']);
 });

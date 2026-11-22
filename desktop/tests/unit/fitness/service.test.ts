@@ -110,3 +110,23 @@ it('the day: meals, water, totals and the targets from the profile and the lates
   expect(day.waterMl).toBe(750);
   expect(day.weightKg).toBe(70);
 });
+
+it('an estimate that lands after the meal was edited or deleted doesn’t overwrite it, and the next meal still goes', async () => {
+  let release!: () => void;
+  answer = () => new Promise((r) => (release = () => r({ items: [ROTI] })));
+  const svc = make();
+  const first = svc.logMeal('slow');
+  await Promise.resolve();
+  const meal = store.fitness.meals(DAY)[0];
+  store.fitness.updateMeal(meal.id, { kind: 'dinner', text: 'changed my mind' }); // edited while it runs
+  release();
+  expect(await first).toMatchObject({ text: 'changed my mind', status: 'pending' });
+  expect(store.fitness.meals(DAY)[0].items).toEqual([]);
+
+  answer = () => new Promise((r) => (release = () => r({ items: [ROTI] })));
+  const second = svc.logMeal('gone soon');
+  await Promise.resolve();
+  store.fitness.deleteMeal(store.fitness.meals(DAY).find((m) => m.text === 'gone soon')!.id);
+  release();
+  await expect(second).resolves.toBeDefined(); // no 'Meal not found'
+});

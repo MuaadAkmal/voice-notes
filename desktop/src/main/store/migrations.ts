@@ -214,7 +214,8 @@ export const MIGRATIONS: string[] = [
      items      TEXT NOT NULL DEFAULT '[]',
      updated_at INTEGER NOT NULL,
      version    INTEGER NOT NULL DEFAULT 0,
-     deleted_at INTEGER
+     deleted_at INTEGER,
+     mine       INTEGER NOT NULL DEFAULT 0 -- typed on this PC (never synced): only this PC estimates it
    );
    CREATE INDEX fitness_meals_at ON fitness_meals (at);
    CREATE TABLE fitness_water (

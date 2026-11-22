@@ -172,14 +172,19 @@ export class FitnessService {
   private async runEstimate(id: string): Promise<MealRow> {
     const meal = this.mustGet(id);
     if (meal.status !== 'pending') return meal;
+    let outcome: Partial<Omit<MealRow, 'id' | 'updatedAt'>> | null;
     try {
       const { items } = await this.d.nutrition(meal.text);
-      return this.update(id, { status: 'counted', tries: meal.tries + 1, items });
+      outcome = { status: 'counted', tries: meal.tries + 1, items };
     } catch (e) {
-      if (e instanceof NeedsPaidPlan || notATry(e)) return this.mustGet(id);
       const tries = meal.tries + 1;
-      return this.update(id, { tries, status: tries >= MAX_TRIES ? 'failed' : 'pending' });
+      outcome = e instanceof NeedsPaidPlan || notATry(e) ? null : { tries, status: tries >= MAX_TRIES ? 'failed' : 'pending' };
     }
+    // Written only onto the meal as it was asked about: one edited or deleted meanwhile keeps the user's change.
+    const now = this.d.store.meal(id);
+    if (!now) return meal;
+    if (!outcome || JSON.stringify(now) !== JSON.stringify(meal)) return now;
+    return this.update(id, outcome);
   }
 
   private update(id: string, fields: Partial<Omit<MealRow, 'id' | 'updatedAt'>>): MealRow {
