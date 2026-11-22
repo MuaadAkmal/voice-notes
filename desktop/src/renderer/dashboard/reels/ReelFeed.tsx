@@ -5,13 +5,14 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { Reel, ReelAccountView, ReelCategory, ReelVideo } from '../../../shared/channels';
-import { shouldSkip } from '../../../shared/reels/feed';
+import { nextSpeed, readSpeed, shouldSkip } from '../../../shared/reels/feed';
 import { viewPartition } from '../../../shared/reels/instagram-view';
 import { reelThumbUrl } from '../../../shared/reels/thumb-url';
 import { InstagramView, type InstagramViewHandle } from './InstagramView';
 
 const api = window.dashboardApi;
 const MUTED_KEY = 'reels.muted';
+const SPEED_KEY = 'reels.speed';
 // One wheel gesture (a notch, or a trackpad swipe's burst of events) moves one reel.
 const WHEEL_STEP = 30;
 const WHEEL_LOCK_MS = 450;
@@ -49,6 +50,14 @@ const readMuted = () => {
   }
 };
 
+const readStoredSpeed = () => {
+  try {
+    return readSpeed(localStorage.getItem(SPEED_KEY));
+  } catch {
+    return 1;
+  }
+};
+
 /**
  * Instagram-style feed: one reel per screen, the wheel or arrow keys step through them, and a reel that ends
  * starts the next (passing over ones deleted from Instagram); licensed-music reels play on Instagram's own page.
@@ -61,6 +70,8 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
   const [videos, setVideos] = useState<Record<string, ReelVideo | 'loading'>>({});
   const [arrivedBy, setArrivedBy] = useState<'auto' | 'user'>('user');
   const [muted, setMuted] = useState(readMuted);
+  // 1×, 1.5× or 2×, for every reel (remembered for next time).
+  const [speed, setSpeed] = useState(readStoredSpeed);
   const [paused, setPaused] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
@@ -136,6 +147,21 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
       return !m;
     });
   }, []);
+  const cycleSpeed = useCallback(() => {
+    setSpeed((s) => {
+      const next = nextSpeed(s);
+      try {
+        localStorage.setItem(SPEED_KEY, String(next));
+      } catch {
+        // Only remembered for next time; the button still works.
+      }
+      return next;
+    });
+  }, []);
+  // The reel playing now takes a new speed at once; the next ones as they load.
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  }, [speed, activeId]);
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return instagramRef.current?.toggle();
@@ -194,6 +220,7 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                       active={i === at}
                       video={videos[r.shortcode]}
                       muted={muted}
+                      rate={speed}
                       failed={failed === r.id}
                       videoRef={i === at ? videoRef : undefined}
                       instagramRef={i === at ? instagramRef : undefined}
@@ -223,6 +250,15 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                 <div className="h-full bg-white" style={{ width: `${progress * 100}%` }} />
               </div>
               <div className="absolute right-3 top-3 flex gap-2">
+                <button
+                  type="button"
+                  aria-label={`Playback speed ${speed}×`}
+                  title="Playback speed"
+                  onClick={cycleSpeed}
+                  className="grid h-10 min-w-10 place-items-center rounded-full bg-black/50 px-2 text-sm font-medium tabular-nums text-white hover:bg-black/70"
+                >
+                  {speed}×
+                </button>
                 <RoundButton label={muted ? 'Unmute' : 'Mute'} onClick={toggleMute}>
                   {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
                 </RoundButton>
@@ -344,6 +380,7 @@ function Stage({
   active,
   video,
   muted,
+  rate,
   failed,
   videoRef,
   instagramRef,
@@ -362,6 +399,7 @@ function Stage({
   active: boolean;
   video: ReelVideo | 'loading' | undefined;
   muted: boolean;
+  rate: number;
   failed: boolean;
   videoRef?: React.Ref<HTMLVideoElement>;
   instagramRef?: React.Ref<InstagramViewHandle>;
@@ -402,6 +440,7 @@ function Stage({
           autoPlay
           playsInline
           muted={muted}
+          onLoadedMetadata={(e) => (e.currentTarget.playbackRate = rate)}
           onClick={onToggle}
           onEnded={onEnded}
           onError={onError}
@@ -418,6 +457,7 @@ function Stage({
           shortcode={reel.shortcode}
           partition={partition}
           muted={muted}
+          rate={rate}
           onEnded={onEnded}
           onPlayState={onPlayState}
           onProgress={onProgress}

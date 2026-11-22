@@ -111,6 +111,13 @@ test('the feed plays a reel’s video file, steps by keys and wheel, and keeps a
   await expect(player).toContainText('Messi free kick breakdown');
   // A reel with a video file plays it in the app's own player.
   await expect(player.locator('video[src="https://video.test.fbcdn.net/ftb01.mp4"]')).toHaveCount(1);
+  // Playback speed: 1× → 1.5× → 2× → 1×, remembered.
+  await player.getByRole('button', { name: 'Playback speed 1×' }).click();
+  await expect(player.getByRole('button', { name: 'Playback speed 1.5×' })).toBeVisible();
+  expect(await d.evaluate(() => localStorage.getItem('reels.speed'))).toBe('1.5');
+  await player.getByRole('button', { name: 'Playback speed 1.5×' }).click();
+  await player.getByRole('button', { name: 'Playback speed 2×' }).click();
+  await expect(player.getByRole('button', { name: 'Playback speed 1×' })).toBeVisible();
   await d.keyboard.press('ArrowUp');
   await expect(player).toContainText('2 / 6');
 
