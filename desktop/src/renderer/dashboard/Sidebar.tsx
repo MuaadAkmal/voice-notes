@@ -589,8 +589,10 @@ function NameInput({
     if (busy.current) return;
     busy.current = true;
     const ok = await onCommit(value);
+    // Done: the input is going away, and the blur its removal fires must not commit the name a second time.
+    if (ok) return;
     busy.current = false;
-    if (!ok) ref.current?.focus();
+    ref.current?.focus();
   };
 
   return (
