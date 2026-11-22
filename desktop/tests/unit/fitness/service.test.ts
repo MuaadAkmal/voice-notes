@@ -17,6 +17,7 @@ let answer: () => Promise<{ items: FoodItem[] }>;
 let calls: string[];
 let plan: string | null;
 let changes: number;
+let refused: number;
 
 beforeEach(() => {
   store = NoteStore.open(fs.mkdtempSync(path.join(os.tmpdir(), 'vn-fitsvc-')), () => NOON);
@@ -25,6 +26,7 @@ beforeEach(() => {
   calls = [];
   plan = 'standard';
   changes = 0;
+  refused = 0;
 });
 afterEach(() => store.close());
 
@@ -35,6 +37,7 @@ const make = () =>
     plan: () => plan,
     now: () => NOON,
     changed: () => void changes++,
+    onNeedsPaidPlan: () => void refused++,
   });
 
 it('logs a meal: kept at once, then estimated and counted', async () => {
@@ -129,4 +132,13 @@ it('an estimate that lands after the meal was edited or deleted doesn’t overwr
   store.fitness.deleteMeal(store.fitness.meals(DAY).find((m) => m.text === 'gone soon')!.id);
   release();
   await expect(second).resolves.toBeDefined(); // no 'Meal not found'
+});
+
+it('the server saying the plan has no estimates (lapsed) is learned, and the meal waits without counting a try', async () => {
+  answer = async () => {
+    throw new NeedsPaidPlan();
+  };
+  const meal = await make().logMeal('dal');
+  expect(meal).toMatchObject({ status: 'pending', tries: 0 });
+  expect(refused).toBe(1);
 });

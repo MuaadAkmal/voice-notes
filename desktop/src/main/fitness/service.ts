@@ -19,6 +19,8 @@ type Deps = {
   now: () => number;
   /** Fitness data changed here (the tab reloads). */
   changed: () => void;
+  /** The server said the plan has no meal estimates (it lapsed): the saved plan is out of date. */
+  onNeedsPaidPlan?: () => void;
 };
 
 /** Reasons that aren't the meal's fault: it stays pending and isn't counted as a try. */
@@ -177,6 +179,7 @@ export class FitnessService {
       const { items } = await this.d.nutrition(meal.text);
       outcome = { status: 'counted', tries: meal.tries + 1, items };
     } catch (e) {
+      if (e instanceof NeedsPaidPlan) this.d.onNeedsPaidPlan?.();
       const tries = meal.tries + 1;
       outcome = e instanceof NeedsPaidPlan || notATry(e) ? null : { tries, status: tries >= MAX_TRIES ? 'failed' : 'pending' };
     }

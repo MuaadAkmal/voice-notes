@@ -8,6 +8,9 @@ const LABEL: Record<MealKind, string> = { breakfast: 'Breakfast', lunch: 'Lunch'
 const round = (n: number) => Math.round(n);
 
 type Actions = {
+  /** Standard or Pro: a pending meal is being estimated; else it waits for a plan (or entry by hand). */
+  canEstimate: boolean;
+  onExplainPlan: () => void;
   onAmount: (meal: MealRow, index: number, amount: number) => void;
   onRemoveItem: (meal: MealRow, index: number) => void;
   onKind: (meal: MealRow, kind: MealKind) => void;
@@ -28,7 +31,7 @@ export function MealList({ meals, ...actions }: { meals: MealRow[] } & Actions) 
   );
 }
 
-function Meal({ meal, onAmount, onRemoveItem, onKind, onDelete, onRetry }: { meal: MealRow } & Actions) {
+function Meal({ meal, canEstimate, onExplainPlan, onAmount, onRemoveItem, onKind, onDelete, onRetry }: { meal: MealRow } & Actions) {
   const kcal = meal.items.reduce((n, i) => n + i.kcal, 0);
   return (
     <li className="rounded-xl border bg-card p-3" data-testid="meal">
@@ -53,7 +56,15 @@ function Meal({ meal, onAmount, onRemoveItem, onKind, onDelete, onRetry }: { mea
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
-      {meal.status === 'pending' && (
+      {meal.status === 'pending' && !canEstimate && (
+        <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+          Not estimated: meal estimates are on Standard and Pro.
+          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={onExplainPlan}>
+            Plans
+          </Button>
+        </p>
+      )}
+      {meal.status === 'pending' && canEstimate && (
         <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Estimating… (kept, and counted once it's estimated)

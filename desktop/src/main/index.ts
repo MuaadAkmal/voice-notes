@@ -1269,6 +1269,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     plan: () => settings.lastPlan,
     now: () => Date.now(),
     changed: () => toDashboard(Ch.FitnessChanged),
+    // The account's plan lapsed since /usage last said: Free until it says otherwise (the tab then explains).
+    onNeedsPaidPlan: () => updateSettings({ lastPlan: 'free' }),
   });
   const fitnessService = fitness;
   let waterNow = () => Date.now();

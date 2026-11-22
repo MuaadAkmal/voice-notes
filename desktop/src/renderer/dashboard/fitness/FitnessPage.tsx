@@ -138,6 +138,8 @@ export function FitnessPage() {
       <section className="mt-4">
         <MealList
           meals={data.meals}
+          canEstimate={data.canEstimate}
+          onExplainPlan={() => setExplainPlan(true)}
           onAmount={(m, i, a) => void api.fitnessItemAmount(m.id, i, a).catch(fail)}
           onRemoveItem={(m, i) => void api.fitnessRemoveItem(m.id, i).catch(fail)}
           onKind={(m, k) => void api.fitnessMealKind(m.id, k).catch(fail)}
