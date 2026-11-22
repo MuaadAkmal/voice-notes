@@ -30,7 +30,7 @@ import { registerImageProtocol, registerNoteProtocol, registerNoteScheme, regist
 import { createPosterSource } from './reels/poster';
 import { ThumbQueue } from './reels/thumb-queue';
 import { createVideoSource } from './reels/video';
-import { VideoCache } from './reels/video-cache';
+import { REEL_VIDEO_URL_PATTERNS, VideoCache, withoutReferer } from './reels/video-cache';
 import { RecorderController } from './recorder/controller';
 import { loadSettings, normaliseLocal, REWIND_HOTKEY, saveSettings, type SettingsFiles } from './settings';
 import { applyRemotePrefs, recordPrefs } from './sync/prefs';
@@ -310,6 +310,10 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   );
   session.defaultSession.setPermissionCheckHandler(
     (wc, permission) => (CAPTURE_PERMISSIONS.has(permission) && wc === overlay.webContents) || dashboardMic(wc, permission),
+  );
+  // The Reels feed plays Instagram's video files: ask for them without a Referer (see withoutReferer).
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: REEL_VIDEO_URL_PATTERNS }, (details, callback) =>
+    callback({ requestHeaders: withoutReferer(details.requestHeaders) }),
   );
   // System audio: answer the overlay's getDisplayMedia with Windows loopback ('what you hear').
   // The screen source is required by the API; the overlay drops the video track immediately.

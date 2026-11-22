@@ -15,6 +15,17 @@ export function isReelVideoUrl(raw: string): boolean {
   return url.protocol === 'https:' && VIDEO_HOSTS.some((h) => url.hostname.endsWith(h));
 }
 
+/** The URL patterns of those hosts, for a session's webRequest filter. */
+export const REEL_VIDEO_URL_PATTERNS = VIDEO_HOSTS.map((h) => `https://*${h}/*`);
+
+/**
+ * A video request's headers with no Referer. Sent one (as the dev dashboard on localhost does), Instagram's
+ * host answers with a redirect to another host, and Chromium's player gives some of those up as a format error.
+ */
+export function withoutReferer(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'referer'));
+}
+
 /**
  * Video links per reel, read one reel at a time (the hidden window has one page), shared by concurrent asks
  * (the feed reads the next reel ahead) and kept for half an hour. Offline and failed answers aren't kept.

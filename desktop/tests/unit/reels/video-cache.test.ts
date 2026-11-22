@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isReelVideoUrl, VideoCache } from '../../../src/main/reels/video-cache';
+import { isReelVideoUrl, VideoCache, withoutReferer } from '../../../src/main/reels/video-cache';
 import type { ReelVideo } from '../../../src/shared/channels';
 
 const ok = (url = 'https://instagram.fblr22-1.fna.fbcdn.net/o1/v/t2/f2/m86/AQM.mp4?oe=6B03BA3F'): ReelVideo => ({ kind: 'ok', url });
@@ -12,6 +12,13 @@ it('accepts only https links on Instagram and Facebook video hosts', () => {
   expect(isReelVideoUrl('https://fbcdn.net.evil.com/x.mp4')).toBe(false);
   expect(isReelVideoUrl('blob:https://www.instagram.com/abc')).toBe(false);
   expect(isReelVideoUrl('not a url')).toBe(false);
+});
+
+// With a Referer, Instagram's video host redirects, and Chromium's player gives some of those up as a format error.
+it('drops the Referer, whatever its case, and keeps the other headers', () => {
+  expect(withoutReferer({ Referer: 'http://localhost:5173/', Range: 'bytes=0-' })).toEqual({ Range: 'bytes=0-' });
+  expect(withoutReferer({ referer: 'http://localhost:5173/', Accept: '*/*' })).toEqual({ Accept: '*/*' });
+  expect(withoutReferer({ Range: 'bytes=0-' })).toEqual({ Range: 'bytes=0-' });
 });
 
 it('asks once for two calls about the same reel at the same time', async () => {
