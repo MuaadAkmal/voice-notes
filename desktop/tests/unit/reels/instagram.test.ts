@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { classifyFailure, fetchCollections, fetchSaved, mediaIdOf, parseSavedPage, usernameFromSelf, videoFromInfo, type IgResponse } from '../../../src/shared/reels/instagram';
+import { classifyFailure, collectionsFromLinks, fetchCollections, fetchSaved, mediaIdOf, parseSavedPage, usernameFromSelf, videoFromInfo, type IgResponse } from '../../../src/shared/reels/instagram';
 
 const media = (code: string, m: Record<string, unknown> = {}) => ({
   media: {
@@ -129,36 +129,32 @@ it('gives up after the page limit rather than paging forever', async () => {
 });
 
 it('reads collections and the reels in each, best effort', async () => {
+  const list = [
+    { id: '17', name: 'Gym' },
+    { id: '18', name: 'Food' },
+  ];
   const responses: Record<string, IgResponse> = {
-    '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D': ok({
-      items: [
-        { collection_id: '17', collection_name: 'Gym' },
-        { collection_id: '18', collection_name: 'Food' },
-        { collection_name: 'no id' },
-      ],
-      more_available: false,
-    }),
     '/api/v1/feed/collection/17/posts/': ok(page(['A', 'B'], 'n')),
     '/api/v1/feed/collection/17/posts/?max_id=n': ok(page(['C'], null)),
     '/api/v1/feed/collection/18/posts/': ok(page(['A'], null)),
   };
-  const map = await fetchCollections(async (p) => responses[p] ?? { status: 404, json: null }, async () => {});
+  const map = await fetchCollections(list, async (p) => responses[p] ?? { status: 404, json: null }, async () => {});
   expect(Object.fromEntries(map)).toEqual({ A: ['Gym', 'Food'], B: ['Gym'], C: ['Gym'] });
   // A failure part-way keeps what was read.
-  const partial = await fetchCollections(async (p) => (p.includes('/18/') ? { status: 429, json: null } : responses[p]), async () => {});
+  const partial = await fetchCollections(list, async (p) => (p.includes('/18/') ? { status: 429, json: null } : responses[p]), async () => {});
   expect(Object.fromEntries(partial)).toEqual({ A: ['Gym'], B: ['Gym'], C: ['Gym'] });
-  expect((await fetchCollections(async () => { throw new Error('offline'); }, async () => {})).size).toBe(0);
+  expect((await fetchCollections(list, async () => { throw new Error('offline'); }, async () => {})).size).toBe(0);
 });
 
 it('a later read of a collection stops at the first page already recorded in it', async () => {
   const responses: Record<string, IgResponse> = {
-    '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D': ok({ items: [{ collection_id: 17, collection_name: 'Gym' }], more_available: false }),
     '/api/v1/feed/collection/17/posts/': ok(page(['NEW01'], 'n')),
     '/api/v1/feed/collection/17/posts/?max_id=n': ok(page(['OLD01'], 'm')),
     '/api/v1/feed/collection/17/posts/?max_id=m': ok(page(['OLD02'], null)),
   };
   const asked: string[] = [];
   const map = await fetchCollections(
+    [{ id: '17', name: 'Gym' }],
     async (p) => (asked.push(p), responses[p]),
     async () => {},
     (name, codes) => name === 'Gym' && codes.includes('OLD01'),
@@ -189,4 +185,23 @@ it('reads only the username from the account-settings answer', () => {
   expect(usernameFromSelf({ form_data: { username: '' } })).toBeNull();
   expect(usernameFromSelf({ message: 'login_required' })).toBeNull();
   expect(usernameFromSelf(null)).toBeNull();
+});
+
+it('reads the collections from the Saved page’s links: id from the link, name as shown', () => {
+  expect(
+    collectionsFromLinks([
+      { href: '/me/saved/gymn/1336678001867729/', label: 'gymn' },
+      { href: '/me/saved/football/1814372923205023/', label: ' Football ' },
+      { href: '/me/saved/football/1116838887784941/', label: 'Football' },
+      { href: '/me/saved/football/1814372923205023/', label: 'Football' },
+      { href: '/me/saved/all-posts/', label: 'All posts' },
+      { href: '/me/saved/skills/2652522485177165/', label: '' },
+      { href: '/p/ABC/', label: 'a post' },
+    ]),
+  ).toEqual([
+    { id: '1336678001867729', name: 'gymn' },
+    { id: '1814372923205023', name: 'Football' },
+    { id: '1116838887784941', name: 'Football' },
+    { id: '2652522485177165', name: 'skills' },
+  ]);
 });

@@ -22,7 +22,6 @@ export type FetchKind = ReelFetchKind;
 export type FetchOutcome = { kind: FetchKind; found: number };
 
 const SAVED = '/api/v1/feed/saved/posts/';
-const COLLECTIONS = '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D';
 const MAX_PAGES = 500;
 const MAX_COLLECTION_PAGES = 100;
 const HASHTAG_RE = /#([\p{L}\p{N}_]+)/gu;
@@ -154,27 +153,43 @@ async function readPages(get: FetchDeps['get'], wait: FetchDeps['wait'], path: s
   return true;
 }
 
+/** One of the user's collections on Instagram. */
+export type IgCollection = { id: string; name: string };
+
+const COLLECTION_LINK = /\/saved\/([^/]+)\/(\d+)\/?$/;
+
 /**
- * shortcode → the user's collection names. Best effort: any failure keeps what was read and stops. A collection is
- * read until a page whose reels are all recorded in it already (known).
+ * The collections on the user's Saved page, from its links (`/<user>/saved/<slug>/<id>/`, labelled with the name
+ * as shown): the API's collection list is gone (404), and the site lists them over GraphQL. Each id once.
+ */
+export function collectionsFromLinks(links: { href: string; label: string }[]): IgCollection[] {
+  const out: IgCollection[] = [];
+  for (const l of links) {
+    const m = COLLECTION_LINK.exec(l.href);
+    if (!m || out.some((c) => c.id === m[2])) continue;
+    let slug = m[1];
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      // As it is.
+    }
+    out.push({ id: m[2], name: l.label.trim() || slug });
+  }
+  return out;
+}
+
+/**
+ * shortcode → the names of these collections it's in. Best effort: any failure keeps what was read and stops. A
+ * collection is read until a page whose reels are all recorded in it already (known).
  */
 export async function fetchCollections(
+  list: IgCollection[],
   get: FetchDeps['get'],
   wait: FetchDeps['wait'],
   known: (collection: string, shortcodes: string[]) => boolean = () => false,
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  const list: { id: string; name: string }[] = [];
   try {
-    const listed = await readPages(get, wait, COLLECTIONS, (json) => {
-      for (const c of Array.isArray(json.items) ? json.items : []) {
-        if (!isObj(c)) continue;
-        const id = typeof c.collection_id === 'number' ? String(c.collection_id) : str(c.collection_id);
-        const name = str(c.collection_name).trim();
-        if (/^\d+$/.test(id) && name) list.push({ id, name });
-      }
-    });
-    if (!listed) return out;
     for (const c of list) {
       await wait();
       const done = await readPages(get, wait, `/api/v1/feed/collection/${c.id}/posts/`, (json) => {

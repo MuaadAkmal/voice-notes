@@ -1304,7 +1304,9 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     signIns: [] as ({ igUserId: string; username: string } | null)[],
     /** Saved-posts pages per username, answered in order. */
     pages: {} as Record<string, IgResponse[]>,
-    /** Other API paths per username (collections); anything else answers an empty list. */
+    /** The collections on each username's Saved page. */
+    collections: {} as Record<string, { id: string; name: string }[]>,
+    /** Other API paths per username (a collection's posts, media info); anything else answers an empty list. */
     other: {} as Record<string, Record<string, IgResponse>>,
     /** Partitions Instagram has signed out. */
     signedOut: new Set<string>(),
@@ -1318,6 +1320,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     },
     signedIn: async (partition) => !igTest.signedOut.has(partition),
     clear: async () => {},
+    collections: async (partition) => igTest.collections[igTest.owners.get(partition) ?? ''] ?? [],
     client: (partition) => ({
       get: async (p) => {
         const queue = igTest.pages[igTest.owners.get(partition) ?? ''] ?? [];

@@ -7,6 +7,7 @@ import {
   UNKNOWN_USERNAME,
   usernameFromSelf,
   videoFromInfo,
+  type IgCollection,
   type IgResponse,
 } from '../../shared/reels/instagram';
 import type { ReelStore } from '../store/reel-store';
@@ -18,6 +19,8 @@ export type InstagramSide = {
   signIn(partition: string): Promise<{ igUserId: string; username: string } | null>;
   signedIn(partition: string): Promise<boolean>;
   clear(partition: string): Promise<void>;
+  /** The collections on the account's Saved page ([] when it can't be read). */
+  collections(partition: string): Promise<IgCollection[]>;
   /** Makes API requests the way instagram.com's own pages do, in this session. */
   client(partition: string): { get(path: string): Promise<IgResponse>; close(): void };
 };
@@ -78,6 +81,7 @@ export function createInstagramAccounts(d: Deps) {
       if (outcome.kind === 'done') {
         // Every fetch: each collection is read until a page already recorded in it, then becomes a category.
         const collections = await fetchCollections(
+          await d.side.collections(partition).catch(() => []),
           (p) => client.get(p),
           d.wait,
           (name, codes) => d.store.allInCollection(name, codes),

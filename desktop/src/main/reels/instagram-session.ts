@@ -1,5 +1,13 @@
 import { BrowserWindow, session, shell } from 'electron';
-import { IG_APP_ID, SELF_PATH, UNKNOWN_USERNAME, usernameFromSelf, type IgResponse } from '../../shared/reels/instagram';
+import {
+  collectionsFromLinks,
+  IG_APP_ID,
+  SELF_PATH,
+  UNKNOWN_USERNAME,
+  usernameFromSelf,
+  type IgCollection,
+  type IgResponse,
+} from '../../shared/reels/instagram';
 import type { InstagramSide } from './instagram-accounts';
 
 const IG = 'https://www.instagram.com';
@@ -97,6 +105,45 @@ async function usernameOf(partition: string, igUserId: string): Promise<string> 
   }
 }
 
+const COLLECTION_LINKS = `[...document.querySelectorAll('a[href*="/saved/"]')]
+  .map((a) => ({ href: a.getAttribute('href') || '', label: a.getAttribute('aria-label') || a.innerText || '' }))`;
+const SAVED_WAIT_MS = 10_000;
+
+/** The collections on the account's Saved page, read from its links in a hidden window (the page lists them over GraphQL). */
+async function savedCollections(partition: string): Promise<IgCollection[]> {
+  const api = hiddenApiPage(partition);
+  let username: string | null;
+  try {
+    username = usernameFromSelf((await api.get(SELF_PATH)).json);
+  } finally {
+    api.close();
+  }
+  if (!username) return [];
+  lockDownSession(partition);
+  const win = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  win.webContents.setAudioMuted(true);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(`${IG}/`)) e.preventDefault();
+  });
+  try {
+    await win.loadURL(`${IG}/${encodeURIComponent(username)}/saved/`);
+    const read = async () => collectionsFromLinks((await win.webContents.executeJavaScript(COLLECTION_LINKS)) as { href: string; label: string }[]);
+    let found: IgCollection[] = [];
+    for (let waited = 0; waited < SAVED_WAIT_MS && found.length === 0; waited += 500) {
+      await new Promise((r) => setTimeout(r, 500));
+      found = await read();
+    }
+    if (found.length === 0) return [];
+    // The rest can come in a moment after the first; a long list further down the page.
+    await win.webContents.executeJavaScript('window.scrollTo(0, document.body.scrollHeight)');
+    await new Promise((r) => setTimeout(r, 2000));
+    return await read();
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
 /** Real Instagram: its login page in a small window, and API requests from a hidden instagram.com page. */
 export function createInstagramSide(parent: () => BrowserWindow | null): InstagramSide {
   return {
@@ -156,6 +203,8 @@ export function createInstagramSide(parent: () => BrowserWindow | null): Instagr
       await ses.clearStorageData();
       await ses.clearCache();
     },
+
+    collections: (partition) => savedCollections(partition),
 
     client: (partition) => hiddenApiPage(partition),
   };

@@ -170,8 +170,8 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
     ig.pages.alice = [page(['ALICE01', 'SHARED1'], true), page(['ALICE02'], false)];
     ig.pages.bob = [page(['SHARED1', 'BOB0001'], false)];
     // Alice's Gym collection on Instagram.
+    ig.collections.alice = [{ id: '17', name: 'Gym' }];
     ig.other.alice = {
-      '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D': { status: 200, json: { items: [{ collection_id: 17, collection_name: 'Gym' }], more_available: false } },
       '/api/v1/feed/collection/17/posts/': page(['ALICE01', 'ALICE02'], false),
       // ALICE02 has licensed music: Instagram gives its video file only to a signed-in session.
       [alice02Info]: { status: 200, json: { items: [{ video_versions: [{ width: 720, height: 1280, url: 'https://video.test.fbcdn.net/alice02.mp4' }] }] } },

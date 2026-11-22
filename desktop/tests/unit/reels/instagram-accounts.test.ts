@@ -7,7 +7,7 @@ import { NoteStore } from '../../../src/main/store/note-store';
 import { mediaIdOf, SELF_PATH, UNKNOWN_USERNAME, type IgResponse } from '../../../src/shared/reels/instagram';
 
 let store: NoteStore;
-let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; other: Map<string, IgResponse>; closed: number; asked: string[]; broken: boolean };
+let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; other: Map<string, IgResponse>; closed: number; asked: string[]; broken: boolean; lists: Map<string, { id: string; name: string }[]> };
 let changes: number;
 let progress: { accountId: string; found: number }[];
 let ids: number;
@@ -33,6 +33,7 @@ beforeEach(() => {
     closed: 0,
     asked: [],
     broken: false,
+    lists: new Map(),
     async signIn(partition) {
       const who = side.signIns.shift() ?? null;
       if (who) owner.set(partition, who.username);
@@ -43,6 +44,9 @@ beforeEach(() => {
     },
     async clear(partition) {
       side.cleared.push(partition);
+    },
+    async collections(partition) {
+      return side.lists.get(owner.get(partition)!) ?? [];
     },
     client(partition) {
       const queue = side.pages.get(owner.get(partition)!) ?? [];
@@ -177,10 +181,7 @@ it('every fetch turns the account’s collections into categories and moves thei
   const ig = make();
   side.signIns.push({ igUserId: '111', username: 'alice' });
   const a = (await ig.signIn())!;
-  side.other.set('/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D', {
-    status: 200,
-    json: { items: [{ collection_id: 17, collection_name: 'Recipes' }], more_available: false },
-  });
+  side.lists.set('alice', [{ id: '17', name: 'Recipes' }]);
   side.other.set('/api/v1/feed/collection/17/posts/', page(['BBB02'], false));
   side.pages.set('alice', [page(['AAA01', 'BBB02'], false)]);
   const first = await ig.fetch(a.id);
