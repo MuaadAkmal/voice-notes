@@ -114,25 +114,24 @@ export function ProfileDialog({
               <option value="gain">Gain weight</option>
             </select>
           </Field>
-          {f.goal !== 'maintain' ? (
-            <Field label="Pace (kg a week)">
-              <select aria-label="Pace" className={INPUT} value={f.pace} onChange={set('pace')}>
-                {['0.25', '0.5', '0.75', '1'].map((p) => (
-                  <option key={p} value={p}>
-                    {p} kg
-                  </option>
-                ))}
-              </select>
-            </Field>
-          ) : (
-            <Field label="Glass size (ml)">
-              <input aria-label="Glass size (ml)" className={INPUT} inputMode="numeric" value={f.glassMl} onChange={set('glassMl')} />
-            </Field>
-          )}
+          <Field label="Glass size (ml)">
+            <input aria-label="Glass size (ml)" className={INPUT} inputMode="numeric" value={f.glassMl} onChange={set('glassMl')} />
+          </Field>
           {f.goal !== 'maintain' && (
-            <Field label="Target weight (kg, optional)" wide>
-              <input aria-label="Target weight" className={INPUT} inputMode="decimal" value={f.targetKg} onChange={set('targetKg')} />
-            </Field>
+            <>
+              <Field label="Pace (kg a week)">
+                <select aria-label="Pace" className={INPUT} value={f.pace} onChange={set('pace')}>
+                  {['0.25', '0.5', '0.75', '1'].map((p) => (
+                    <option key={p} value={p}>
+                      {p} kg
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Target weight (kg, optional)">
+                <input aria-label="Target weight" className={INPUT} inputMode="decimal" value={f.targetKg} onChange={set('targetKg')} />
+              </Field>
+            </>
           )}
           <p className="col-span-2 mt-1 text-xs font-medium text-muted-foreground">Your own targets (optional)</p>
           <Field label="Calories">
