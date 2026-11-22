@@ -1,5 +1,5 @@
 import { BrowserWindow, session, shell } from 'electron';
-import { IG_APP_ID, type IgResponse } from '../../shared/reels/instagram';
+import { IG_APP_ID, SELF_PATH, UNKNOWN_USERNAME, usernameFromSelf, type IgResponse } from '../../shared/reels/instagram';
 import type { InstagramSide } from './instagram-accounts';
 
 const IG = 'https://www.instagram.com';
@@ -85,11 +85,13 @@ function hiddenApiPage(partition: string) {
 async function usernameOf(partition: string, igUserId: string): Promise<string> {
   const page = hiddenApiPage(partition);
   try {
+    const self = usernameFromSelf((await page.get(SELF_PATH)).json);
+    if (self) return self;
     const res = await page.get(`/api/v1/users/${encodeURIComponent(igUserId)}/info/`);
     const user = (res.json as { user?: { username?: unknown } } | null)?.user;
-    return typeof user?.username === 'string' && user.username ? user.username : 'Instagram account';
+    return typeof user?.username === 'string' && user.username ? user.username : UNKNOWN_USERNAME;
   } catch {
-    return 'Instagram account';
+    return UNKNOWN_USERNAME;
   } finally {
     page.close();
   }

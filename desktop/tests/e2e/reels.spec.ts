@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { launch, type TestApp } from './launch';
+import { mediaIdOf } from '../../src/shared/reels/instagram';
 import { nextSignIn } from './reels-instagram';
 
 let t: TestApp;
@@ -155,7 +156,7 @@ test('selecting many reels moves them together; Esc ends selecting', async () =>
 test('signed-in Instagram accounts fetch their saved reels; the picker shows each one’s; signing out keeps them', async () => {
   t = await launch();
   const d = t.dashboard;
-  await t.app.evaluate(() => {
+  await t.app.evaluate((_e, alice02Info) => {
     const ig = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes.reels.instagram; // eslint-disable-line @typescript-eslint/no-explicit-any
     const page = (codes: string[], more: boolean) => ({
       status: 200,
@@ -172,8 +173,10 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
     ig.other.alice = {
       '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D': { status: 200, json: { items: [{ collection_id: 17, collection_name: 'Gym' }], more_available: false } },
       '/api/v1/feed/collection/17/posts/': page(['ALICE01', 'ALICE02'], false),
+      // ALICE02 has licensed music: Instagram gives its video file only to a signed-in session.
+      [alice02Info]: { status: 200, json: { items: [{ video_versions: [{ width: 720, height: 1280, url: 'https://video.test.fbcdn.net/alice02.mp4' }] }] } },
     };
-  });
+  }, `/api/v1/media/${mediaIdOf('ALICE02')}/info/`);
   await d.getByRole('button', { name: /^Reels/ }).click();
   await d.getByRole('button', { name: 'Sign in to Instagram' }).first().click();
   await expect(d.getByText('Signed in as @alice')).toBeVisible();
@@ -201,6 +204,12 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
   const player = d.getByTestId('reel-player');
   await expect(player.getByTestId('instagram-view')).toHaveAttribute('partition', /^persist:ig-/);
   await expect(player.getByRole('button', { name: 'Sign in to Instagram (optional)' })).toHaveCount(0);
+  await d.keyboard.press('Escape');
+
+  // One whose video file the account's session gets plays in the app's own player, not Instagram's page.
+  await d.getByRole('button', { name: /^@by_alice02/ }).click();
+  await expect(player.locator('video[src="https://video.test.fbcdn.net/alice02.mp4"]')).toHaveCount(1);
+  await expect(player.getByTestId('instagram-view')).toHaveCount(0);
   await d.keyboard.press('Escape');
 
   await picker.click();

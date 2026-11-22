@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { classifyFailure, fetchCollections, fetchSaved, parseSavedPage, type IgResponse } from '../../../src/shared/reels/instagram';
+import { classifyFailure, fetchCollections, fetchSaved, mediaIdOf, parseSavedPage, usernameFromSelf, videoFromInfo, type IgResponse } from '../../../src/shared/reels/instagram';
 
 const media = (code: string, m: Record<string, unknown> = {}) => ({
   media: {
@@ -165,4 +165,28 @@ it('a later read of a collection stops at the first page already recorded in it'
   );
   expect(Object.fromEntries(map)).toEqual({ NEW01: ['Gym'], OLD01: ['Gym'] });
   expect(asked).not.toContain('/api/v1/feed/collection/17/posts/?max_id=m');
+});
+
+it('a shortcode is its media id in base 64, past what a JS number holds', () => {
+  expect(mediaIdOf('B__')).toBe('8191');
+  expect(mediaIdOf('Dcrg9BrOhGX')).toBe('3975416027259998615');
+  // A private post's code has its id in the first 11 characters.
+  expect(mediaIdOf('Dcrg9BrOhGXabcdefghijklmnopqrstu')).toBe('3975416027259998615');
+});
+
+it('reads the biggest video file from a media-info answer', () => {
+  const json = {
+    items: [{ video_versions: [{ width: 480, height: 854, url: 'https://a/small.mp4' }, { width: 720, height: 1280, url: 'https://a/big.mp4' }] }],
+  };
+  expect(videoFromInfo(json)).toBe('https://a/big.mp4');
+  expect(videoFromInfo({ items: [{ image_versions2: {} }] })).toBeNull();
+  expect(videoFromInfo({ items: [{ video_versions: [{ url: 7 }] }] })).toBeNull();
+  expect(videoFromInfo(null)).toBeNull();
+});
+
+it('reads only the username from the account-settings answer', () => {
+  expect(usernameFromSelf({ form_data: { username: 'alice', email: 'a@b.c' } })).toBe('alice');
+  expect(usernameFromSelf({ form_data: { username: '' } })).toBeNull();
+  expect(usernameFromSelf({ message: 'login_required' })).toBeNull();
+  expect(usernameFromSelf(null)).toBeNull();
 });

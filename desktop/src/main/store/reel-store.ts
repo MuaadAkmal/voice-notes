@@ -165,6 +165,10 @@ export class ReelStore {
     return partition;
   }
 
+  setUsername(id: string, username: string): void {
+    this.sqlite.prepare('UPDATE reel_accounts SET username = ? WHERE id = ?').run(username, id);
+  }
+
   markFetched(id: string): void {
     this.sqlite.prepare('UPDATE reel_accounts SET fetched_at = ? WHERE id = ?').run(this.now(), id);
   }
@@ -175,6 +179,14 @@ export class ReelStore {
       'INSERT OR IGNORE INTO reel_saves (reel_id, account_id) SELECT id, ? FROM reels WHERE shortcode = ?',
     );
     this.sqlite.transaction(() => shortcodes.forEach((c) => add.run(accountId, c)))();
+  }
+
+  /** The accounts that saved this reel. */
+  saversOf(shortcode: string): string[] {
+    const rows = this.sqlite
+      .prepare('SELECT s.account_id AS id FROM reel_saves s JOIN reels r ON r.id = s.reel_id WHERE r.shortcode = ?')
+      .all(shortcode) as { id: string }[];
+    return rows.map((r) => r.id);
   }
 
   /** Whether this account has already saved every one of these (none given: no). */

@@ -4,10 +4,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createInstagramAccounts, type InstagramSide } from '../../../src/main/reels/instagram-accounts';
 import { NoteStore } from '../../../src/main/store/note-store';
-import type { IgResponse } from '../../../src/shared/reels/instagram';
+import { mediaIdOf, SELF_PATH, UNKNOWN_USERNAME, type IgResponse } from '../../../src/shared/reels/instagram';
 
 let store: NoteStore;
-let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; other: Map<string, IgResponse>; closed: number };
+let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; other: Map<string, IgResponse>; closed: number; asked: string[]; broken: boolean };
 let changes: number;
 let progress: { accountId: string; found: number }[];
 let ids: number;
@@ -31,6 +31,8 @@ beforeEach(() => {
     pages: new Map(),
     other: new Map(),
     closed: 0,
+    asked: [],
+    broken: false,
     async signIn(partition) {
       const who = side.signIns.shift() ?? null;
       if (who) owner.set(partition, who.username);
@@ -45,8 +47,11 @@ beforeEach(() => {
     client(partition) {
       const queue = side.pages.get(owner.get(partition)!) ?? [];
       return {
-        get: async (p) =>
-          p.startsWith('/api/v1/feed/saved/posts/') ? (queue.shift() ?? page([], false)) : (side.other.get(p) ?? { status: 200, json: { items: [], more_available: false } }),
+        get: async (p) => {
+          side.asked.push(`${owner.get(partition)} ${p}`);
+          if (side.broken) throw new Error('page crashed');
+          return p.startsWith('/api/v1/feed/saved/posts/') ? (queue.shift() ?? page([], false)) : (side.other.get(p) ?? { status: 200, json: { items: [], more_available: false } });
+        },
         close: () => void side.closed++,
       };
     },
@@ -188,4 +193,65 @@ it('every fetch turns the account’s collections into categories and moves thei
   const second = await ig.fetch(a.id);
   expect(second.fromCollections).toEqual({ created: [], moved: 1 });
   expect(store.reels.list().find((r) => r.shortcode === 'AAA01')!.categoryId).toBe(recipes);
+});
+const VIDEO = 'https://instagram.fblr2-3.fna.fbcdn.net/o1/v/t16/f2/m86/a.mp4?oe=1';
+const AAA01_INFO = `/api/v1/media/${mediaIdOf('AAA01')}/info/`;
+const info = (url: string): IgResponse => ({ status: 200, json: { items: [{ code: 'AAA01', video_versions: [{ width: 720, height: 1280, url }] }] } });
+
+it('asks the account that saved a reel for its video file', async () => {
+  const ig = make();
+  side.signIns.push({ igUserId: '111', username: 'alice' }, { igUserId: '222', username: 'bob' });
+  await ig.signIn();
+  const b = (await ig.signIn())!;
+  side.pages.set('bob', [page(['AAA01'], false)]);
+  await ig.fetch(b.id);
+  side.asked = [];
+  side.closed = 0;
+  side.other.set(AAA01_INFO, info(VIDEO));
+  expect(await ig.video('AAA01')).toBe(VIDEO);
+  expect(side.asked).toEqual([`bob ${AAA01_INFO}`]);
+  expect(side.closed).toBe(1);
+});
+
+it('falls back to another signed-in account when the one that saved it is signed out', async () => {
+  const ig = make();
+  side.signIns.push({ igUserId: '111', username: 'alice' }, { igUserId: '222', username: 'bob' });
+  await ig.signIn();
+  const b = (await ig.signIn())!;
+  side.pages.set('bob', [page(['AAA01'], false)]);
+  await ig.fetch(b.id);
+  side.out.add('persist:ig-id2');
+  side.asked = [];
+  side.other.set(AAA01_INFO, info(VIDEO));
+  expect(await ig.video('AAA01')).toBe(VIDEO);
+  expect(side.asked).toEqual([`alice ${AAA01_INFO}`]);
+});
+
+it('no video file: nobody signed in, no video in the answer, a link off Instagram’s hosts, or a failed request', async () => {
+  const ig = make();
+  expect(await ig.video('AAA01')).toBeNull();
+  side.signIns.push({ igUserId: '111', username: 'alice' });
+  await ig.signIn();
+  expect(await ig.video('AAA01')).toBeNull();
+  side.other.set(AAA01_INFO, info('https://evil.example.com/a.mp4'));
+  expect(await ig.video('AAA01')).toBeNull();
+  side.other.set(AAA01_INFO, info(VIDEO));
+  side.broken = true;
+  expect(await ig.video('AAA01')).toBeNull();
+});
+
+it('an account signed in without its username learns it on the next fetch', async () => {
+  const ig = make();
+  side.signIns.push({ igUserId: '111', username: UNKNOWN_USERNAME });
+  const a = (await ig.signIn())!;
+  side.other.set(SELF_PATH, { status: 200, json: { form_data: { username: 'alice', email: 'not@kept.example' } } });
+  side.pages.set(UNKNOWN_USERNAME, [page(['AAA01'], false)]);
+  const result = await ig.fetch(a.id);
+  expect(result.username).toBe('alice');
+  expect((await ig.views()).map((v) => v.username)).toEqual(['alice']);
+  // Known from then on: not asked again.
+  side.asked = [];
+  side.pages.set(UNKNOWN_USERNAME, [page([], false)]);
+  await ig.fetch(a.id);
+  expect(side.asked.filter((x) => x.endsWith(SELF_PATH))).toEqual([]);
 });

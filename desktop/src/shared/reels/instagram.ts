@@ -64,6 +64,33 @@ export function parseSavedPage(json: unknown, stampFrom: number): { posts: Parse
   return { posts, next: nextCursor(json) };
 }
 
+/** An account's name when Instagram wouldn't say it at sign-in; looked up again on the next fetch. */
+export const UNKNOWN_USERNAME = 'Instagram account';
+/** The signed-in user's own settings form: the one place that still names them (users/<id>/info/ answers 429). */
+export const SELF_PATH = '/api/v1/accounts/edit/web_form_data/';
+
+/** The username from the settings form, and nothing else from it (it carries email and phone too). */
+export function usernameFromSelf(json: unknown): string | null {
+  const form = isObj(json) && isObj(json.form_data) ? json.form_data : null;
+  return (form && str(form.username)) || null;
+}
+
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** A post's media id: its shortcode read as base 64 (the first 11 characters; a private post's code runs on). */
+export function mediaIdOf(shortcode: string): string {
+  return [...shortcode.slice(0, 11)].reduce((n, c) => n * 64n + BigInt(Math.max(0, CODE_ALPHABET.indexOf(c))), 0n).toString();
+}
+
+/** The biggest video file in a media-info answer, or null (a photo, or nothing usable). */
+export function videoFromInfo(json: unknown): string | null {
+  const item = isObj(json) && Array.isArray(json.items) && isObj(json.items[0]) ? json.items[0] : null;
+  const versions = item && Array.isArray(item.video_versions) ? item.video_versions.filter(isObj) : [];
+  const size = (v: Record<string, unknown>) => (Number(v.width) || 0) * (Number(v.height) || 0);
+  const best = versions.filter((v) => str(v.url)).sort((a, b) => size(b) - size(a))[0];
+  return best ? str(best.url) : null;
+}
+
 /** null when the answer is a usable page. */
 export function classifyFailure(res: IgResponse): Exclude<FetchKind, 'done' | 'offline'> | null {
   const body = isObj(res.json) ? res.json : null;

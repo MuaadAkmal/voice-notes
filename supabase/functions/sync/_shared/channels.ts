@@ -164,17 +164,17 @@ export type Reel = {
   id: string;
   shortcode: string;
   url: string;
-  creator: string; // username, '' when the export had no owner
+  creator: string; // username, '' when Instagram gave none
   creatorName: string;
   caption: string;
   hashtags: string[];
-  collections: string[]; // Instagram collection names, when the export had saved_collections.json
+  collections: string[]; // the Instagram collections it's in
   savedAt: number;
   categoryId: string;
   sortedBy: 'auto' | 'manual';
   thumb: 'pending' | 'ready' | 'failed' | 'gone';
   media: 'video' | 'image' | 'unknown';
-  accounts: string[]; // ids of the signed-in Instagram accounts that saved it; [] for export-only reels
+  accounts: string[]; // ids of the signed-in Instagram accounts that saved it; [] once they all signed out
 };
 /** An Instagram account signed in to the Reels tab; `fetchedAt` is when its saved reels were last fetched in full. */
 export type ReelAccount = { id: string; username: string; fetchedAt: number | null };
@@ -190,7 +190,8 @@ export type ReelFetchResult = {
   /** The account's Instagram collections: categories made from them, and reels moved into them. */
   fromCollections: { created: string[]; moved: number };
 };
-export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number; collections: string[] };
+/** What adding a batch of saved reels did. */
+export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number };
 /** A reel's video file, read from its public embed page: `none` when Instagram only offers it on Instagram (licensed music). */
 export type ReelVideo =
   | { kind: 'ok'; url: string }
@@ -364,7 +365,6 @@ export const Ch = {
   ReelsRemove: 'reels:remove', // ids
   ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
   ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
-  ReelsImport: 'reels:import', // → ImportSummary, or null when the picker was cancelled
   ReelsVideo: 'reels:video', // shortcode → ReelVideo
   ReelsFeedOpen: 'reels:feed-open', // boolean: the feed is up, so the dashboard keeps running behind other windows
   ReelsAccounts: 'reels:accounts', // → ReelAccountView[]

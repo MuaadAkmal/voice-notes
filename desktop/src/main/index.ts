@@ -1289,12 +1289,15 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   // Not at once: boot (sync, the pill, the dashboard) comes first.
   const reelThumbsStart = reelThumbs ? setTimeout(() => reelThumbs.start(), 30_000) : null;
   // The feed's video links: read from the embed page on demand; under test, answered from __voiceNotes.reels.videos.
+  // A licensed-music reel has none there: a signed-in Instagram account is asked for it, as Instagram's site plays it.
   const reelVideoSource = testing ? null : createVideoSource();
   const reelTestVideos: Record<string, ReelVideo> = {};
-  const reelVideos = new VideoCache(
-    async (shortcode) => (reelVideoSource ? reelVideoSource.resolve(shortcode) : (reelTestVideos[shortcode] ?? { kind: 'none' })),
-    () => Date.now(),
-  );
+  const reelVideos = new VideoCache(async (shortcode): Promise<ReelVideo> => {
+    const video = reelVideoSource ? await reelVideoSource.resolve(shortcode) : (reelTestVideos[shortcode] ?? { kind: 'none' });
+    if (video.kind !== 'none') return video;
+    const url = await instagram.video(shortcode);
+    return url ? { kind: 'ok', url } : video;
+  }, () => Date.now());
   // Instagram accounts (optional): real sign-in windows, or under test __voiceNotes.reels.instagram standing in.
   const igTest = {
     /** Who the next sign-ins sign in as (null: the window was closed). */

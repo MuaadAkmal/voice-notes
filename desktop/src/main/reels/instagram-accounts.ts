@@ -1,6 +1,16 @@
 import type { ImportSummary, ReelAccount, ReelAccountView, ReelFetchResult } from '../../shared/channels';
-import { fetchCollections, fetchSaved, type IgResponse } from '../../shared/reels/instagram';
+import {
+  fetchCollections,
+  fetchSaved,
+  mediaIdOf,
+  SELF_PATH,
+  UNKNOWN_USERNAME,
+  usernameFromSelf,
+  videoFromInfo,
+  type IgResponse,
+} from '../../shared/reels/instagram';
 import type { ReelStore } from '../store/reel-store';
+import { isReelVideoUrl } from './video-cache';
 
 /** Instagram itself, per session partition: real windows in the app (instagram-session.ts), a stand-in under test. */
 export type InstagramSide = {
@@ -36,6 +46,14 @@ export function createInstagramAccounts(d: Deps) {
     let found = 0;
     const client = d.side.client(partition);
     try {
+      if (account.username === UNKNOWN_USERNAME) {
+        const name = usernameFromSelf((await client.get(SELF_PATH).catch(() => null))?.json);
+        if (name) {
+          d.store.setUsername(account.id, name);
+          account = { ...account, username: name };
+          d.changed();
+        }
+      }
       const incremental = account.fetchedAt !== null;
       const outcome = await fetchSaved({
         get: (p) => client.get(p),
@@ -101,6 +119,26 @@ export function createInstagramAccounts(d: Deps) {
       const partition = d.store.removeAccount(id);
       if (partition) await d.side.clear(partition);
       d.changed();
+    },
+
+    /**
+     * A reel's video file as Instagram's site plays it, signed in: licensed-music reels have none on the public
+     * embed page. Asked of an account that saved it, else any signed-in one; null when none can say.
+     */
+    async video(shortcode: string): Promise<string | null> {
+      const savers = d.store.saversOf(shortcode);
+      const accounts = (await this.views()).filter((a) => a.signedIn);
+      const account = accounts.find((a) => savers.includes(a.id)) ?? accounts[0];
+      if (!account) return null;
+      const client = d.side.client(account.partition);
+      try {
+        const url = videoFromInfo((await client.get(`/api/v1/media/${mediaIdOf(shortcode)}/info/`)).json);
+        return url && isReelVideoUrl(url) ? url : null;
+      } catch {
+        return null;
+      } finally {
+        client.close();
+      }
     },
 
     fetch(id: string): Promise<ReelFetchResult> {
