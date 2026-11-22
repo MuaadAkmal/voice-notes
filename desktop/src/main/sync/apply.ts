@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { imageRefs } from '../../shared/page-images';
 import type { FitnessProfile, MealRow, WaterRow, WeightRow } from '../../shared/fitness/food';
+import { validFitnessRow } from '../../shared/fitness/validate';
 import { applyOp, type FolderRow, type NoteRow, type PageRow, type RowOp } from '../../shared/sync-ops';
 import type { NoteStore } from '../store/note-store';
 import type { PullResponse, ServerRow } from './engine';
@@ -75,7 +76,7 @@ export function applyPull(store: NoteStore, res: PullResponse, onPrefs: (prefs: 
   sqlite.transaction(() => {
     for (const row of res.rows) {
       // A kind this PC doesn't store is passed over (the server only sends the kinds a pull names).
-      if (!(row.entity in TABLE)) continue;
+      if (!Object.hasOwn(TABLE, row.entity)) continue;
       const table = TABLE[row.entity];
       if (row.deleted) {
         const local = sqlite.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.id) as Record<string, unknown> | undefined;
@@ -97,6 +98,11 @@ export function applyPull(store: NoteStore, res: PullResponse, onPrefs: (prefs: 
         .filter((op) => !op.op.endsWith('.create'));
       const merged = pending.reduce<Record<string, unknown> | undefined>((r, op) => applyOp(r, op), { ...row.data });
       if (!merged) continue; // deleted here, delete not pushed yet: it will win on the server
+      // A fitness row this PC can't store is passed over: failing it would stop every pull after it.
+      if (isFitness(row.entity) && !validFitnessRow(row.entity, merged)) {
+        console.warn('[sync] passed over a malformed', row.entity, row.id);
+        continue;
+      }
       write(sqlite, row, merged, rootDir, goneFiles);
     }
     res.prefs.length && onPrefs(res.prefs);
@@ -111,6 +117,8 @@ export function applyPull(store: NoteStore, res: PullResponse, onPrefs: (prefs: 
   }
   return changed;
 }
+
+const isFitness = (e: string): e is 'meal' | 'water' | 'weight' | 'fitness' => e === 'meal' || e === 'water' || e === 'weight' || e === 'fitness';
 
 function removeQuietly(file: string): void {
   try {

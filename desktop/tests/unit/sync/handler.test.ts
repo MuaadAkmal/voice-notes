@@ -333,3 +333,18 @@ describe('fitness changes', () => {
     expect((await call('pull', { clientId: 'B', cursor: 0, entities: 'note' })).status).toBe(400);
   });
 });
+
+it('fitness changes with the wrong types never reach the account (one would stop every PC syncing)', async () => {
+  const { call, store } = setup();
+  const MEAL = '55555555-5555-4555-8555-555555555555';
+  const meal = { id: MEAL, at: 1, kind: 'lunch', text: 'dal', status: 'pending', tries: 0, items: [], updatedAt: 1 };
+  const one = (id: string, op: unknown) => push([{ id, op, baseVersion: 0 }]);
+  expect((await call('push', one('x1', { op: 'meal.create', id: MEAL, row: meal }))).status).toBe(200);
+  expect((await call('push', one('x2', { op: 'meal.update', id: MEAL, fields: { kind: null } }))).status).toBe(400);
+  expect((await call('push', one('x3', { op: 'meal.update', id: MEAL, fields: { text: null } }))).status).toBe(400);
+  expect((await call('push', one('x4', { op: 'meal.create', id: 'o', row: { ...meal, id: 'o', items: 'roti' } }))).status).toBe(400);
+  expect((await call('push', one('x5', { op: 'water.create', id: 'w', row: { id: 'w', at: 1, ml: 'lots', updatedAt: 1 } }))).status).toBe(400);
+  const profile = { sex: 'male', birthYear: 1996, heightCm: 175, activity: 2, goal: 'maintain', targetKg: null, paceKgPerWeek: 0, glassMl: 250, updatedAt: 1 };
+  expect((await call('push', one('x6', { op: 'fitness.set', id: 'profile', row: profile }))).status).toBe(400); // no targets
+  expect(store.rows(USER).map((r) => r.data.kind)).toEqual(['lunch']);
+});

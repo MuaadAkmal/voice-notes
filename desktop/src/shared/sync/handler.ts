@@ -1,5 +1,6 @@
 import { SYNCED_KEYS, type SyncOp } from '../sync-ops';
 import { IMAGE_FILE_RE } from '../page-images';
+import { validFitnessFields, validFitnessRow } from '../fitness/validate';
 import type { FileRules } from './file-rules';
 import { ALL_ENTITIES, AUDIO_FILE_RE, type DownloadRequest, type Entity, MAX_REQUEST_BYTES, POLISHED_FILE_RE, PUSH_MAX_MUTATIONS, type PullRequest, type PushRequest, type StorageResponse, type UploadRequest } from './protocol';
 import type { SyncCore } from './server-core';
@@ -160,7 +161,6 @@ const UPDATABLE: Record<string, readonly string[]> = {
   'note.update': ['title', 'folderId', 'starred', 'show', 'transcript', 'transcriptLang', 'transcribedAt', 'polishedAt', 'updatedAt'],
   'page.update': ['title', 'folderId', 'starred', 'updatedAt'],
   'folder.update': ['name', 'parentId', 'updatedAt'],
-  'meal.update': ['at', 'kind', 'text', 'status', 'tries', 'items', 'updatedAt'],
 };
 
 /** The fields a created row must have. */
@@ -168,10 +168,6 @@ const REQUIRED: Record<string, Record<string, 'string' | 'number' | 'boolean'>> 
   'note.create': { title: 'string', createdAt: 'number', updatedAt: 'number' },
   'page.create': { title: 'string', body: 'string', createdAt: 'number', updatedAt: 'number' },
   'folder.create': { name: 'string', createdAt: 'number', updatedAt: 'number' },
-  'meal.create': { at: 'number', kind: 'string', text: 'string', status: 'string', tries: 'number', updatedAt: 'number' },
-  'water.create': { at: 'number', ml: 'number', updatedAt: 'number' },
-  'weight.create': { at: 'number', kg: 'number', updatedAt: 'number' },
-  'fitness.set': { sex: 'string', birthYear: 'number', heightCm: 'number', activity: 'number', goal: 'string', paceKgPerWeek: 'number', glassMl: 'number', updatedAt: 'number' },
 };
 
 const ROW_OPS = new Set([
@@ -190,23 +186,29 @@ function readOp(o: unknown): SyncOp {
   need(ROW_OPS.has(o.op) && str(o.id), `change ${o.op}`);
   const at = o.at === undefined || count(o.at);
   switch (o.op) {
-    case 'fitness.set':
     case 'note.create':
     case 'page.create':
-    case 'folder.create':
-    case 'meal.create':
-    case 'water.create':
-    case 'weight.create': {
+    case 'folder.create': {
       const row = o.row;
-      // The profile is one row per account; its body carries no id.
-      need(isObject(row) && (o.op === 'fitness.set' ? o.id === 'profile' : row.id === o.id), 'row');
+      need(isObject(row) && row.id === o.id, 'row');
       for (const [field, type] of Object.entries(REQUIRED[o.op])) need(typeof (row as Record<string, unknown>)[field] === type, `row.${field}`);
       break;
     }
+    // Fitness rows are checked whole: a field a PC can't store would stop that PC's every pull.
+    case 'meal.create':
+    case 'water.create':
+    case 'weight.create':
+      need(isObject(o.row) && o.row.id === o.id && validFitnessRow(o.op.split('.')[0] as 'meal' | 'water' | 'weight', o.row), 'row');
+      break;
+    case 'fitness.set': // the profile is one row per account; its body carries no id
+      need(o.id === 'profile' && validFitnessRow('fitness', o.row), 'row');
+      break;
+    case 'meal.update':
+      need(validFitnessFields(o.fields), 'fields');
+      break;
     case 'note.update':
     case 'page.update':
-    case 'folder.update':
-    case 'meal.update': {
+    case 'folder.update': {
       const fields = o.fields;
       need(isObject(fields), 'fields');
       for (const k of Object.keys(fields as object)) need(UPDATABLE[o.op].includes(k), `field ${k}`);

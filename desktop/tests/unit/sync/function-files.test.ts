@@ -8,6 +8,7 @@ const ROOT = path.resolve('.');
 const FUNCTIONS: Record<string, string[]> = {
   sync: [
     'sync-ops.ts',
+    'fitness/validate.ts',
     'learn-log.ts',
     'task-lines.ts',
     'folders.ts',

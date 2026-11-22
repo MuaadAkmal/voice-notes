@@ -186,3 +186,19 @@ it('a pulled note without its file here is remote', () => {
   applyPull(store, pull([{ entity: 'note', id, version: 4, deleted: false, data: row }]), () => undefined);
   expect(store.get(id)!.status).toBe('remote');
 });
+
+it('a malformed fitness row is passed over: the rest of the pull lands and the cursor moves', () => {
+  const NOON = new Date(2026, 10, 22, 12).getTime();
+  const good = { id: 'g', at: NOON, kind: 'lunch', text: 'dal', status: 'counted', tries: 1, items: [], updatedAt: 1 };
+  const bad = { ...good, id: 'b', kind: null, items: 'roti' };
+  const page = { id: 'p', title: 'T', body: '', folderId: null, starred: false, createdAt: 1, updatedAt: 1 };
+  const rows = [
+    { entity: 'meal', id: 'b', version: 1, deleted: false, data: bad },
+    { entity: 'page', id: 'p', version: 2, deleted: false, data: page },
+    { entity: 'meal', id: 'g', version: 3, deleted: false, data: good },
+  ] as unknown as ServerRow[];
+  applyPull(store, pull(rows, 3), () => {});
+  expect(store.pages.get('p')?.title).toBe('T');
+  expect(store.fitness.meals('2026-11-22').map((m) => m.id)).toEqual(['g']);
+  expect(store.sync.state.cursor()).toBe(3);
+});

@@ -109,6 +109,7 @@ export type Settings = {
   reelsAutoSort: boolean; // imported reels go into a matching category (Standard and Pro only)
   reelsDigest: boolean; // the Monday reels notification (and its check for new saves)
   reelsDigestWeek: string | null; // the week (its Monday, YYYY-MM-DD) the digest was last shown for
+  fitnessTab: boolean; // the Fitness tab is shown (Connectors page; off by default); its water reminders run only while on
   fitnessWater: { on: boolean; everyMin: number; from: string; to: string }; // water reminders on this PC (HH:MM hours)
   lastPlan: string | null; // the plan /usage last reported, so paid features work offline; null = never seen
 };

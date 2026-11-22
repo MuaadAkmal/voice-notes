@@ -11,6 +11,7 @@ const src = path.join(root, 'src/shared');
 const FUNCTIONS = {
   sync: [
     'sync-ops.ts',
+    'fitness/validate.ts',
     'learn-log.ts',
     'task-lines.ts',
     'folders.ts',
