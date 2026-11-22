@@ -1,9 +1,9 @@
 import type { FitnessDay, FitnessWeekDay } from '../../shared/channels';
 import type { FitnessProfile, FoodItem, MealKind, MealRow } from '../../shared/fitness/food';
-import { canEstimate, dayTotals, mealKindAt, scaleItem } from '../../shared/fitness/meals';
+import { canEstimate, dayTotals, MEAL_HOURS, mealKindAt, scaleItem, splitDay } from '../../shared/fitness/meals';
 import { effectiveTargets } from '../../shared/fitness/targets';
 import { localDay } from '../../shared/sync-ops';
-import { LimitReached, NeedsPaidPlan } from '../commands/client';
+import { LimitReached, NeedsPaidPlan, NotAvailableYet } from '../commands/client';
 import { AuthExpired, NotSignedIn, Offline } from '../sync/http-server';
 import type { FitnessStore } from '../store/fitness-store';
 
@@ -24,7 +24,8 @@ type Deps = {
 };
 
 /** Reasons that aren't the meal's fault: it stays pending and isn't counted as a try. */
-const notATry = (e: unknown) => e instanceof Offline || e instanceof NotSignedIn || e instanceof AuthExpired || e instanceof LimitReached;
+const notATry = (e: unknown) =>
+  e instanceof Offline || e instanceof NotSignedIn || e instanceof AuthExpired || e instanceof LimitReached || e instanceof NotAvailableYet;
 
 /**
  * The Fitness tab's logic over its store: meals typed and estimated by the `nutrition` route (kept at once, so a
@@ -42,6 +43,25 @@ export class FitnessService {
     const meal = this.d.store.addMeal({ at, kind: mealKindAt(at), text: text.trim(), status: 'pending', tries: 0, items: [] });
     this.d.changed();
     return this.estimate(meal.id);
+  }
+
+  /**
+   * A whole day written as labelled lines: one meal per label, placed at that meal's usual hour today, all kept
+   * at once, then estimated one after another.
+   */
+  async logDay(text: string): Promise<MealRow[]> {
+    if (!canEstimate(this.d.plan())) throw new NeedsPaidPlan();
+    const parts = splitDay(text);
+    if (!parts.length) throw new Error('Write each meal on its own line, like "Breakfast: 2 eggs, oats"');
+    const today = new Date(this.d.now());
+    const kept = parts.map((p) => {
+      const at = new Date(today.getFullYear(), today.getMonth(), today.getDate(), MEAL_HOURS[p.kind]).getTime();
+      return this.d.store.addMeal({ at, kind: p.kind, text: p.text, status: 'pending', tries: 0, items: [] });
+    });
+    this.d.changed();
+    const out: MealRow[] = [];
+    for (const m of kept) out.push(await this.estimate(m.id));
+    return out;
   }
 
   /** Every meal still waiting for its estimate (on sync, and when the tab opens). */

@@ -19,6 +19,13 @@ export class NeedsPaidPlan extends Error {
   }
 }
 
+/** The server doesn't have this route yet (deployed before it): wait, it isn't a failure. */
+export class NotAvailableYet extends Error {
+  constructor() {
+    super('Meal estimates are not available yet');
+  }
+}
+
 type Deps = {
   baseUrl: string; // the Supabase project URL
   apiKey: string; // publishable key
@@ -72,6 +79,7 @@ export class CommandsClient {
     if (res.status === 401) throw new AuthExpired();
     if (res.status === 429) throw new LimitReached();
     if (res.status === 403) throw new NeedsPaidPlan();
+    if (res.status === 404) throw new NotAvailableYet();
     if (!res.ok) throw new Error('The lists server had a problem');
     try {
       return (await res.json()) as T;

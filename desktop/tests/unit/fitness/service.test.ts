@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { LimitReached, NeedsPaidPlan } from '../../../src/main/commands/client';
+import { LimitReached, NeedsPaidPlan, NotAvailableYet } from '../../../src/main/commands/client';
 import { FitnessService } from '../../../src/main/fitness/service';
 import { NoteStore } from '../../../src/main/store/note-store';
 import { Offline } from '../../../src/main/sync/http-server';
@@ -141,4 +141,27 @@ it('the server saying the plan has no estimates (lapsed) is learned, and the mea
   const meal = await make().logMeal('dal');
   expect(meal).toMatchObject({ status: 'pending', tries: 0 });
   expect(refused).toBe(1);
+});
+
+it('a server that doesn’t have meal estimates yet (404) keeps the meal waiting without using up its tries', async () => {
+  answer = async () => {
+    throw new NotAvailableYet();
+  };
+  const svc = make();
+  await svc.logMeal('dal');
+  await svc.retryPending();
+  await svc.retryPending();
+  await svc.retryPending();
+  expect(store.fitness.meals(DAY)[0]).toMatchObject({ status: 'pending', tries: 0 });
+});
+
+it('a whole day in one go: one meal per line at its meal’s time, each estimated', async () => {
+  const meals = await make().logDay('Breakfast: 2 eggs, oats\nLunch - chicken biryani\ndinner: 2 rotis, paneer');
+  expect(meals.map((m) => [m.kind, m.text, m.status, new Date(m.at).getHours()])).toEqual([
+    ['breakfast', '2 eggs, oats', 'counted', 8],
+    ['lunch', 'chicken biryani', 'counted', 13],
+    ['dinner', '2 rotis, paneer', 'counted', 20],
+  ]);
+  expect(calls).toEqual(['2 eggs, oats', 'chicken biryani', '2 rotis, paneer']);
+  expect(make().day(DAY).meals).toHaveLength(3);
 });

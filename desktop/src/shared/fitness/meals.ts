@@ -48,3 +48,27 @@ export function dayTotals(meals: MealRow[]): Totals {
   }
   return { kcal: round1(t.kcal), protein: round1(t.protein), carbs: round1(t.carbs), fat: round1(t.fat) };
 }
+
+/** When a meal of each kind is placed when a whole day is logged at once (local hour). */
+export const MEAL_HOURS: Record<MealKind, number> = { breakfast: 8, lunch: 13, snack: 17, dinner: 20 };
+
+const LABEL = /^\s*(breakfast|lunch|dinner|snacks?)\s*[:\-–—]\s*(.*)$/i;
+
+/**
+ * A whole day written as labelled lines ("Breakfast: 2 eggs, oats", "Lunch - biryani") as one meal per label. Lines
+ * under a label join it; lines before any label are a snack; a label with nothing after it is dropped.
+ */
+export function splitDay(text: string): { kind: MealKind; text: string }[] {
+  const meals: { kind: MealKind; parts: string[] }[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = LABEL.exec(line);
+    if (m) {
+      const word = m[1].toLowerCase();
+      meals.push({ kind: (word.startsWith('snack') ? 'snack' : word) as MealKind, parts: m[2].trim() ? [m[2].trim()] : [] });
+    } else if (meals.length) meals[meals.length - 1].parts.push(line);
+    else meals.push({ kind: 'snack', parts: [line] });
+  }
+  return meals.filter((m) => m.parts.length).map((m) => ({ kind: m.kind, text: m.parts.join(', ') }));
+}

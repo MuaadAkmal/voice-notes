@@ -59,6 +59,7 @@ import {
   ReelIdSchema,
   ReelSetWatchedSchema,
   FitnessDaySchema,
+  FitnessDayTextSchema,
   FitnessIdSchema,
   FitnessItemAmountSchema,
   FitnessMealKindSchema,
@@ -388,6 +389,7 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   handle(Ch.FitnessWeek, FitnessDaySchema, (day) => d.fitness.week(day));
   handle(Ch.FitnessLogMeal, FitnessMealTextSchema, (text) => d.fitness.logMeal(text));
   handle(Ch.FitnessRetryMeal, FitnessIdSchema, (id) => d.fitness.retry(id));
+  handle(Ch.FitnessLogDay, FitnessDayTextSchema, (text) => d.fitness.logDay(text));
   handle(Ch.FitnessAddManual, FoodItemSchema, (item) => d.fitness.addManual(item));
   handle(Ch.FitnessItemAmount, FitnessItemAmountSchema, ({ mealId, index, amount }) => d.fitness.setItemAmount(mealId, index, amount));
   handle(Ch.FitnessRemoveItem, FitnessRemoveItemSchema, ({ mealId, index }) => d.fitness.removeItem(mealId, index));

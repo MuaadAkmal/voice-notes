@@ -68,6 +68,14 @@ test('the profile sets the targets; a typed meal becomes measured items that res
   await d.getByRole('button', { name: 'Undo last glass' }).click();
   await expect(d.getByTestId('water-total')).toHaveText('0.25 L / 2.5 L');
   await d.screenshot({ path: '.superpowers/shots/fitness.png' });
+
+  // The whole day in one go: one meal per labelled line, each estimated.
+  await d.getByRole('button', { name: 'Whole day' }).click();
+  await d.getByLabel("The whole day's meals").fill('Breakfast: 2 eggs, oats\nLunch: biryani\nDinner: 2 rotis');
+  await d.getByRole('button', { name: 'Add the day' }).click();
+  await expect(d.getByTestId('meal')).toHaveCount(4);
+  await expect(d.getByTestId('meter-calories')).toContainText('≈ 650'); // 250 + 4 items × 100
+  await d.screenshot({ path: '.superpowers/shots/fitness-day.png' });
 });
 
 test('Free: typing a meal explains the plan instead of sending it; adding by hand works', async () => {

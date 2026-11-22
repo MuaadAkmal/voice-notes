@@ -126,9 +126,10 @@ export function FitnessPage() {
       {isToday && (
         <FoodBox
           canEstimate={data.canEstimate}
-          onLog={async (text) => {
+          onLog={async (text, wholeDay) => {
             if (!data.canEstimate) return setExplainPlan(true);
-            await api.fitnessLogMeal(text);
+            if (wholeDay) await api.fitnessLogDay(text);
+            else await api.fitnessLogMeal(text);
           }}
           onManual={(item) => api.fitnessAddManual(item).then(() => undefined)}
           fail={fail}
@@ -201,12 +202,14 @@ function FoodBox({
   fail,
 }: {
   canEstimate: boolean;
-  onLog: (text: string) => Promise<void>;
+  /** wholeDay: the text is the day as labelled lines, one meal each. */
+  onLog: (text: string, wholeDay: boolean) => Promise<void>;
   onManual: (item: FoodItem) => Promise<void>;
   fail: (e: unknown) => void;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [wholeDay, setWholeDay] = useState(false);
   const [manual, setManual] = useState(!canEstimate);
   const [m, setM] = useState({ name: '', grams: '', kcal: '', protein: '' });
 
@@ -215,7 +218,7 @@ function FoodBox({
     if (!entry || busy) return;
     setBusy(true);
     try {
-      await onLog(entry);
+      await onLog(entry, wholeDay);
       setText((cur) => (cur.trim() === entry ? '' : cur));
     } catch (e) {
       fail(e);
@@ -239,24 +242,56 @@ function FoodBox({
 
   return (
     <section className="mt-6">
-      <input
-        aria-label="What did you eat"
-        className={`${INPUT} w-full`}
-        placeholder="What did you eat? e.g. 2 rotis, a bowl of dal, 150 g paneer"
-        value={text}
-        readOnly={busy}
-        maxLength={1000}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            void log();
-          }
-        }}
-      />
+      {wholeDay ? (
+        <div className="flex flex-col gap-2">
+          <textarea
+            aria-label="The whole day's meals"
+            className={`${INPUT} h-auto min-h-32 w-full py-2`}
+            placeholder={'Breakfast: 2 eggs, 100 g oats with 400 ml milk\nLunch: 600 g chicken biryani\nSnack: 1 banana, 1 carrot\nDinner: 1 chicken roll, about 15 cm'}
+            value={text}
+            readOnly={busy}
+            maxLength={4000}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                void log();
+              }
+            }}
+          />
+          <Button size="sm" className="self-end" disabled={busy || !text.trim()} onClick={() => void log()}>
+            Add the day
+          </Button>
+        </div>
+      ) : (
+        <input
+          aria-label="What did you eat"
+          className={`${INPUT} w-full`}
+          placeholder="What did you eat? e.g. 2 rotis, a bowl of dal, 150 g paneer"
+          value={text}
+          readOnly={busy}
+          maxLength={1000}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void log();
+            }
+          }}
+        />
+      )}
       <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
-        <span>{canEstimate ? 'Say amounts when you know them; anything else is a standard portion.' : 'Meal estimates are on Standard and Pro.'}</span>
-        <button type="button" className="ml-auto underline-offset-2 hover:underline" onClick={() => setManual((x) => !x)}>
+        <span>
+          {!canEstimate
+            ? 'Meal estimates are on Standard and Pro.'
+            : wholeDay
+              ? 'One line per meal, starting Breakfast:, Lunch:, Snack: or Dinner:. Ctrl+Enter adds it.'
+              : 'Say amounts when you know them; anything else is a standard portion.'}
+        </span>
+        <button type="button" className="ml-auto underline-offset-2 hover:underline" onClick={() => setWholeDay((x) => !x)}>
+          {wholeDay ? 'One meal' : 'Whole day'}
+        </button>
+        <button type="button" className="underline-offset-2 hover:underline" onClick={() => setManual((x) => !x)}>
           {manual ? 'Hide add by hand' : 'Add by hand'}
         </button>
       </div>

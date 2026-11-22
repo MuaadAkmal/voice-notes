@@ -257,6 +257,7 @@ const MealIndex = z.number().int().min(0).max(29);
 export const FitnessDaySchema = DAY;
 export const FitnessIdSchema = z.uuid();
 export const FitnessMealTextSchema = z.string().trim().min(1).max(1000);
+export const FitnessDayTextSchema = z.string().trim().min(1).max(4000);
 export const FoodItemSchema = z.object({
   name: z.string().trim().min(1).max(80),
   quantity: z.string().trim().max(80),

@@ -194,6 +194,7 @@ const dashboardApi = {
   fitnessWeek: (day: string): Promise<FitnessWeekDay[]> => ipcRenderer.invoke(Ch.FitnessWeek, day),
   fitnessLogMeal: (text: string): Promise<MealRow> => ipcRenderer.invoke(Ch.FitnessLogMeal, text),
   fitnessRetryMeal: (id: string): Promise<MealRow> => ipcRenderer.invoke(Ch.FitnessRetryMeal, id),
+  fitnessLogDay: (text: string): Promise<MealRow[]> => ipcRenderer.invoke(Ch.FitnessLogDay, text),
   fitnessAddManual: (item: FoodItem): Promise<MealRow> => ipcRenderer.invoke(Ch.FitnessAddManual, item),
   fitnessItemAmount: (mealId: string, index: number, amount: number): Promise<MealRow> => ipcRenderer.invoke(Ch.FitnessItemAmount, { mealId, index, amount }),
   fitnessRemoveItem: (mealId: string, index: number): Promise<MealRow> => ipcRenderer.invoke(Ch.FitnessRemoveItem, { mealId, index }),

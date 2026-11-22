@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { FitnessProfile, MealRow } from '../../../src/shared/fitness/food';
-import { dayTotals, mealKindAt, scaleItem } from '../../../src/shared/fitness/meals';
+import { dayTotals, mealKindAt, scaleItem, splitDay } from '../../../src/shared/fitness/meals';
 import { effectiveTargets, suggestTargets } from '../../../src/shared/fitness/targets';
 
 const man: FitnessProfile = {
@@ -51,4 +51,20 @@ it('a day’s totals count only meals that were estimated', () => {
     items: [{ name: 'x', quantity: 'x', kcal, protein: 10, carbs: 20, fat: 5 }],
   });
   expect(dayTotals([meal('counted', 300), meal('pending', 999), meal('failed', 999), meal('counted', 200)])).toEqual({ kcal: 500, protein: 20, carbs: 40, fat: 10 });
+});
+
+it('splits a day written as labelled lines into meals', () => {
+  expect(splitDay('Breakfast: 2 eggs, oats\nLunch - biryani\n  snacks: chai\nDinner:\n2 rotis\npaneer')).toEqual([
+    { kind: 'breakfast', text: '2 eggs, oats' },
+    { kind: 'lunch', text: 'biryani' },
+    { kind: 'snack', text: 'chai' },
+    { kind: 'dinner', text: '2 rotis, paneer' }, // lines under a label join it
+  ]);
+  // Lines before any label are a snack; empty labels and blank lines are dropped; one label twice makes two meals.
+  expect(splitDay('banana\n\nLunch:\nLunch: rice\nlunch: dal')).toEqual([
+    { kind: 'snack', text: 'banana' },
+    { kind: 'lunch', text: 'rice' },
+    { kind: 'lunch', text: 'dal' },
+  ]);
+  expect(splitDay('   ')).toEqual([]);
 });
