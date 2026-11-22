@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Reel, ReelCategory } from '../../../shared/channels';
+import type { Reel, ReelAccountView, ReelCategory } from '../../../shared/channels';
 
 const api = window.dashboardApi;
 
@@ -8,11 +8,13 @@ export function useReels() {
   const [reels, setReels] = useState<Reel[] | null>(null);
   const [categories, setCategories] = useState<ReelCategory[]>([]);
   const [autoSortAllowed, setAutoSortAllowed] = useState(false);
+  const [accounts, setAccounts] = useState<ReelAccountView[]>([]);
 
   const reload = useCallback(() => {
     api.reelsList().then(setReels);
     api.reelsCategories().then(setCategories);
     api.reelsAutoSortAllowed().then(setAutoSortAllowed);
+    api.reelsAccounts().then(setAccounts);
   }, []);
 
   useEffect(() => {
@@ -31,5 +33,5 @@ export function useReels() {
     };
   }, [reload]);
 
-  return { reels, categories, autoSortAllowed, reload };
+  return { reels, categories, autoSortAllowed, accounts, reload };
 }

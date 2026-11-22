@@ -4,9 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { Reel, ReelCategory, ReelVideo } from '../../../shared/channels';
+import type { Reel, ReelAccountView, ReelCategory, ReelVideo } from '../../../shared/channels';
 import { shouldSkip } from '../../../shared/reels/feed';
+import { viewPartition } from '../../../shared/reels/instagram-view';
 import { reelThumbUrl } from '../../../shared/reels/thumb-url';
+import { InstagramView, type InstagramViewHandle } from './InstagramView';
 
 const api = window.dashboardApi;
 const MUTED_KEY = 'reels.muted';
@@ -23,6 +25,9 @@ type Props = {
   onMove: (id: string, categoryId: string) => void;
   onOpenExternal: (r: Reel) => void;
   onClose: () => void;
+  /** Signed-in Instagram accounts: licensed reels play on Instagram's page in one of their sessions. */
+  accounts: ReelAccountView[];
+  onSignIn: () => void;
 };
 
 const readMuted = () => {
@@ -35,9 +40,10 @@ const readMuted = () => {
 
 /**
  * Instagram-style feed: one reel per screen, the wheel or arrow keys step through them, and a reel that ends
- * starts the next (passing over ones that only play on Instagram). It keeps playing behind other windows.
+ * starts the next (passing over ones deleted from Instagram); licensed-music reels play on Instagram's own page.
+ * It keeps playing behind other windows.
  */
-export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onClose }: Props) {
+export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onClose, accounts, onSignIn }: Props) {
   const open = activeId !== null;
   const at = Math.max(0, reels.findIndex((r) => r.id === activeId));
   const reel = open ? reels[at] : undefined;
@@ -48,6 +54,7 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
   const [failed, setFailed] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const instagramRef = useRef<InstagramViewHandle | null>(null);
   const wheelLock = useRef(0);
 
   const go = useCallback(
@@ -109,7 +116,7 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
   }, []);
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v) return instagramRef.current?.toggle();
     if (v.paused) void v.play().catch(() => undefined);
     else v.pause();
   }, []);
@@ -167,6 +174,10 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                       muted={muted}
                       failed={failed === r.id}
                       videoRef={i === at ? videoRef : undefined}
+                      instagramRef={i === at ? instagramRef : undefined}
+                      partition={viewPartition(r.accounts, accounts)}
+                      offerSignIn={!accounts.some((a) => a.signedIn)}
+                      onSignIn={onSignIn}
                       onEnded={() => (at < reels.length - 1 ? go(at + 1, 'auto') : setPaused(true))}
                       onError={() => setFailed(r.id)}
                       onRetry={() => {
@@ -274,6 +285,10 @@ function Stage({
   muted,
   failed,
   videoRef,
+  instagramRef,
+  partition,
+  offerSignIn,
+  onSignIn,
   onEnded,
   onError,
   onRetry,
@@ -288,6 +303,10 @@ function Stage({
   muted: boolean;
   failed: boolean;
   videoRef?: React.Ref<HTMLVideoElement>;
+  instagramRef?: React.Ref<InstagramViewHandle>;
+  partition: string;
+  offerSignIn: boolean;
+  onSignIn: () => void;
   onEnded: () => void;
   onError: () => void;
   onRetry: () => void;
@@ -298,6 +317,8 @@ function Stage({
 }) {
   const poster = reel.thumb === 'ready' ? reelThumbUrl(reel.shortcode) : undefined;
   const playable = active && video !== undefined && video !== 'loading' && video.kind === 'ok';
+  // Licensed music: no file to play, so Instagram's own reel page plays it.
+  const onInstagram = active && video !== undefined && video !== 'loading' && video.kind === 'none';
   const note =
     video === undefined || video === 'loading'
       ? null
@@ -307,9 +328,7 @@ function Stage({
           ? "You're offline."
           : video.kind === 'gone'
             ? 'This reel is no longer on Instagram.'
-            : video.kind === 'none'
-              ? 'This reel only plays on Instagram (it has licensed music).'
-              : null;
+            : null;
 
   return (
     <div className="relative flex aspect-[9/16] h-full max-w-full items-center justify-center overflow-hidden bg-neutral-900">
@@ -330,6 +349,24 @@ function Stage({
           onTimeUpdate={(e) => e.currentTarget.duration && onProgress(e.currentTarget.currentTime / e.currentTarget.duration)}
           className={cn('h-full w-full object-contain', failed && 'invisible')}
         />
+      )}
+      {onInstagram && (
+        <InstagramView
+          key={`${reel.shortcode}:${partition}`}
+          ref={instagramRef}
+          shortcode={reel.shortcode}
+          partition={partition}
+          muted={muted}
+          onEnded={onEnded}
+          onPlayState={onPlayState}
+          onProgress={onProgress}
+          onToggle={onToggle}
+        />
+      )}
+      {onInstagram && offerSignIn && (
+        <Button size="sm" variant="secondary" className="absolute bottom-24 left-1/2 -translate-x-1/2 md:bottom-6" onClick={onSignIn}>
+          Sign in to Instagram (optional)
+        </Button>
       )}
       {active && (video === undefined || video === 'loading') && <Loader2 aria-label="Loading reel" className="absolute h-8 w-8 animate-spin text-white/80" />}
       {active && note && (

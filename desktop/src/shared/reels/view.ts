@@ -1,4 +1,4 @@
-import type { ImportSummary, Reel } from '../channels';
+import type { ImportSummary, Reel, ReelCategory, ReelFetchKind, ReelFetchResult } from '../channels';
 import { normalize } from '../search';
 
 /** The tab ('all' or a category id), then the search box: every word must appear in the caption, hashtags or creator. */
@@ -21,4 +21,31 @@ export function importSummaryText(s: ImportSummary): string {
   if (s.toOther) parts.push(`${s.toOther} in Other`);
   if (s.alreadyHere) parts.push(`${s.alreadyHere} already here`);
   return parts.join(' · ');
+}
+
+/** The account picker: 'all', or the reels that account saved. */
+export function byAccount(reels: Reel[], account: string): Reel[] {
+  return account === 'all' ? reels : reels.filter((r) => r.accounts.includes(account));
+}
+
+/** Tab counts for the reels shown (the store's counts cover every account). */
+export function withCounts(categories: ReelCategory[], reels: Reel[]): ReelCategory[] {
+  const counts = new Map<string, number>();
+  for (const r of reels) counts.set(r.categoryId, (counts.get(r.categoryId) ?? 0) + 1);
+  return categories.map((c) => ({ ...c, count: counts.get(c.id) ?? 0 }));
+}
+
+const FETCH_STOPPED: Record<Exclude<ReelFetchKind, 'done'>, string> = {
+  'signed-out': 'Instagram signed this account out. Sign in again to get its saved reels.',
+  checkpoint: 'Instagram wants to check it’s you. Open Instagram, confirm, then try again.',
+  'rate-limited': 'Instagram asked to slow down. Try again in a while.',
+  offline: 'You’re offline. Try again when you’re connected.',
+  error: 'Instagram didn’t answer as expected. Try again later.',
+};
+
+/** "@alice: Imported 3 new reels · …", or why it stopped (and what came in before it did). */
+export function fetchResultText(r: ReelFetchResult): string {
+  if (r.kind === 'done') return `@${r.username}: ${importSummaryText(r.summary)}`;
+  const before = r.summary.added ? ` (Imported ${count(r.summary.added, 'new reel')} first.)` : '';
+  return `@${r.username}: ${FETCH_STOPPED[r.kind]}${before}`;
 }

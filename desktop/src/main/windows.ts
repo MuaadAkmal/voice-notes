@@ -129,7 +129,8 @@ export function createDashboardWindow(): BrowserWindow {
     // Frameless look like Wispr Flow, but keep native caption buttons (and Windows 11 snap layouts).
     titleBarStyle: 'hidden',
     titleBarOverlay: { ...titleBarColors(), height: TITLEBAR_HEIGHT },
-    webPreferences: secureWebPreferences('dashboard.cjs'),
+    // <webview>: the Reels feed shows licensed-music reels on Instagram's page; main guards each attach (index.ts).
+    webPreferences: { ...secureWebPreferences('dashboard.cjs'), webviewTag: true },
   });
   // The dashboard renders user markdown: it never opens windows or leaves its own page (links go through openExternal).
   const appUrl = DASHBOARD_VITE_DEV_SERVER_URL

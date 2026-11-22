@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import type { Reel } from '../../../src/shared/channels';
-import { filterReels, importSummaryText } from '../../../src/shared/reels/view';
+import type { Reel, ReelFetchResult } from '../../../src/shared/channels';
+import { byAccount, fetchResultText, filterReels, importSummaryText, withCounts } from '../../../src/shared/reels/view';
 
 const reel = (r: Partial<Reel>): Reel => ({
   id: r.shortcode ?? 'x',
@@ -46,4 +46,32 @@ it('summarises an import, leaving out the parts that are zero', () => {
   );
   expect(importSummaryText({ added: 1, sorted: 0, toOther: 1, alreadyHere: 0, collections: [] })).toBe('Imported 1 new reel · 1 in Other');
   expect(importSummaryText({ added: 0, sorted: 0, toOther: 0, alreadyHere: 12, collections: [] })).toBe('No new reels · 12 already here');
+});
+
+it('the account picker shows only what that account saved; All shows everything', () => {
+  const rs = [reel({ shortcode: 'A', accounts: ['a1'] }), reel({ shortcode: 'B', accounts: ['a1', 'a2'] }), reel({ shortcode: 'C' })];
+  expect(byAccount(rs, 'all').map((r) => r.shortcode)).toEqual(['A', 'B', 'C']);
+  expect(byAccount(rs, 'a2').map((r) => r.shortcode)).toEqual(['B']);
+});
+
+it('tab counts follow the reels shown', () => {
+  const cats = [
+    { id: 'gym', name: 'Gym', keywords: [], position: 0, builtin: false, count: 9 },
+    { id: 'other', name: 'Other', keywords: [], position: 1000000, builtin: true, count: 9 },
+  ];
+  expect(withCounts(cats, [reel({ categoryId: 'gym' }), reel({ categoryId: 'gym' })]).map((c) => c.count)).toEqual([2, 0]);
+});
+
+it('says how a fetch went, in a line', () => {
+  const summary = { added: 3, sorted: 1, toOther: 2, alreadyHere: 4, collections: [] };
+  const r = (kind: ReelFetchResult['kind'], found = 7) => fetchResultText({ kind, found, summary, username: 'alice' });
+  expect(r('done')).toBe('@alice: Imported 3 new reels · 1 sorted · 2 in Other · 4 already here');
+  expect(r('signed-out')).toBe('@alice: Instagram signed this account out. Sign in again to get its saved reels. (Imported 3 new reels first.)');
+  expect(fetchResultText({ kind: 'signed-out', found: 0, summary: { ...summary, added: 0 }, username: 'alice' })).toBe(
+    '@alice: Instagram signed this account out. Sign in again to get its saved reels.',
+  );
+  expect(r('checkpoint')).toContain('Instagram wants to check it’s you');
+  expect(r('rate-limited')).toContain('Instagram asked to slow down');
+  expect(r('offline')).toContain('You’re offline');
+  expect(r('error')).toContain('Instagram didn’t answer as expected');
 });

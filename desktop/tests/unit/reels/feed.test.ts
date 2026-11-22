@@ -1,9 +1,12 @@
 import { expect, it } from 'vitest';
-import { shouldSkip } from '../../../src/shared/reels/feed';
+import { loopedBack, shouldSkip } from '../../../src/shared/reels/feed';
 
-it('a reel reached by the previous one ending is skipped when it has no video', () => {
-  expect(shouldSkip({ kind: 'none' }, 'auto')).toBe(true);
+it('a reel reached by the previous one ending is skipped when it is gone from Instagram', () => {
   expect(shouldSkip({ kind: 'gone' }, 'auto')).toBe(true);
+});
+
+it('a licensed-music reel is not skipped: it plays on Instagram’s own page in the feed', () => {
+  expect(shouldSkip({ kind: 'none' }, 'auto')).toBe(false);
 });
 
 it('a reel the user scrolled to stays, video or not', () => {
@@ -15,4 +18,11 @@ it('offline or failed reels are never skipped: the user should see why', () => {
   expect(shouldSkip({ kind: 'offline' }, 'auto')).toBe(false);
   expect(shouldSkip({ kind: 'error' }, 'auto')).toBe(false);
   expect(shouldSkip({ kind: 'ok', url: 'https://x.fbcdn.net/a.mp4' }, 'auto')).toBe(false);
+});
+
+it('Instagram loops a reel: jumping from its last moments back to the start counts as the end', () => {
+  expect(loopedBack(29.6, 0.2, 30)).toBe(true);
+  expect(loopedBack(10, 0.2, 30)).toBe(false); // a seek back by hand
+  expect(loopedBack(29.6, 29.9, 30)).toBe(false);
+  expect(loopedBack(0, 0, 0)).toBe(false); // not loaded
 });

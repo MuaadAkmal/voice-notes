@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, Download, Plus, Search } from 'lucide-react';
+import { CheckSquare, Download, LogIn, Plus, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { Reel, ReelCategory, Settings } from '../../../shared/channels';
+import type { Reel, ReelAccountView, ReelCategory, Settings } from '../../../shared/channels';
 import { cleanIpcError } from '../../../shared/format';
 import { rangeSelect, toggle } from '../../../shared/reels/selection';
-import { filterReels, importSummaryText } from '../../../shared/reels/view';
+import { byAccount, fetchResultText, filterReels, importSummaryText, withCounts } from '../../../shared/reels/view';
 import { onDropped } from '../dnd';
 import { Avatar } from '../Avatar';
 import { useConfirm } from '../ConfirmDialog';
 import { useToast } from '../Toast';
 import { firstName, useAccount } from '../useAccount';
+import { AccountPicker } from './AccountPicker';
 import { AutoSortSwitch, PlanExplainer } from './AutoSortSwitch';
 import { CategoryDialog, type CategoryDraft } from './CategoryDialog';
 import { CategoryTabs } from './CategoryTabs';
@@ -21,6 +22,14 @@ import { useReels } from './useReels';
 
 const api = window.dashboardApi;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const ACCOUNT_KEY = 'reels.account';
+const readAccount = () => {
+  try {
+    return localStorage.getItem(ACCOUNT_KEY) ?? 'all';
+  } catch {
+    return 'all';
+  }
+};
 
 /** 'move-new': a new category the selection moves into once it exists. */
 type Editing = { mode: 'new' } | { mode: 'move-new' } | { mode: 'edit'; category: ReelCategory } | null;
@@ -30,7 +39,19 @@ export function ReelsPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const account = useAccount();
-  const { reels, categories, autoSortAllowed } = useReels();
+  const { reels, categories, autoSortAllowed, accounts } = useReels();
+  // Whose saved reels the tab shows: 'all' or an Instagram account id.
+  const [igAccount, setIgAccount] = useState(readAccount);
+  const pickAccount = (id: string) => {
+    setIgAccount(id);
+    try {
+      localStorage.setItem(ACCOUNT_KEY, id);
+    } catch {
+      // Only remembered for next time.
+    }
+  };
+  // Running fetches: account id → reels read so far.
+  const [fetching, setFetching] = useState<Record<string, number>>({});
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
@@ -74,7 +95,12 @@ export function ReelsPage() {
     listed.current = ids;
   }, [categories, tab]);
 
-  const shown = useMemo(() => filterReels(reels ?? [], tab, query), [reels, tab, query]);
+  // A signed-out-and-removed account's picker choice falls back to All.
+  const picked = igAccount !== 'all' && accounts.some((a) => a.id === igAccount) ? igAccount : 'all';
+  const mine = useMemo(() => byAccount(reels ?? [], picked), [reels, picked]);
+  const tabs = useMemo(() => (picked === 'all' ? categories : withCounts(categories, mine)), [categories, mine, picked]);
+  const shown = useMemo(() => filterReels(mine, tab, query), [mine, tab, query]);
+  useEffect(() => api.onReelsFetchProgress(({ accountId, found }) => setFetching((f) => (accountId in f ? { ...f, [accountId]: found } : f))), []);
   // The feed keeps the tab's order from when it opened: moving the reel you're watching doesn't drop it.
   const [feedIds, setFeedIds] = useState<string[]>([]);
   const feed = useMemo(() => {
@@ -93,12 +119,49 @@ export function ReelsPage() {
       const summary = await api.reelsImport();
       if (!summary) return;
       toast(importSummaryText(summary));
-      const onlyOther = categories.every((c) => c.builtin);
-      if (onlyOther && summary.collections.length) setOffer(summary.collections);
+      offerCollections(summary.collections);
     } catch (e) {
       fail(e);
     } finally {
       setImporting(false);
+    }
+  };
+  const offerCollections = (names: string[]) => {
+    if (categories.every((c) => c.builtin) && names.length) setOffer(names);
+  };
+  const addAccount = async () => {
+    try {
+      const added = await api.reelsAddAccount();
+      if (added) {
+        toast(`Signed in as @${added.username}`);
+        pickAccount(added.id);
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const signOut = async (a: ReelAccountView) => {
+    const ok = await confirm({
+      title: `Sign out of @${a.username}?`,
+      description: 'Its reels stay here, under All accounts.',
+      confirmLabel: 'Sign out',
+    });
+    if (ok) await api.reelsSignOut(a.id).catch(fail);
+  };
+  // One account, or each signed-in account in turn for All.
+  const fetchSaved = async () => {
+    const targets = accounts.filter((a) => a.signedIn && (picked === 'all' || a.id === picked));
+    for (const a of targets) {
+      setFetching((f) => ({ ...f, [a.id]: 0 }));
+      try {
+        const result = await api.reelsFetch(a.id);
+        toast(fetchResultText(result));
+        offerCollections(result.summary.collections);
+      } catch (e) {
+        fail(e);
+      } finally {
+        setFetching((f) => Object.fromEntries(Object.entries(f).filter(([id]) => id !== a.id)));
+      }
     }
   };
   const move = (ids: string[], categoryId: string) => {
@@ -155,6 +218,10 @@ export function ReelsPage() {
   if (!reels || !settings) return null;
   const name = account?.state === 'signed-in' ? account.name : '';
   const userCategories = categories.filter((c) => !c.builtin).length;
+  const pickedView = accounts.find((a) => a.id === picked);
+  // Reels read so far by the fetch this button started (All: the account it's on).
+  const running = Object.entries(fetching).filter(([id]) => picked === 'all' || id === picked);
+  const fetchingNow = running.length ? running[0][1] : null;
 
   return (
     <div className="mx-auto max-w-4xl px-8 py-8">
@@ -163,10 +230,31 @@ export function ReelsPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-semibold tracking-tight">{name ? `${firstName(name)}'s reels` : 'Your reels'}</h1>
           <p className="mt-1 text-sm text-muted-foreground" data-testid="reels-counts">
-            {plural(reels.length, 'saved reel')} · {userCategories} {userCategories === 1 ? 'category' : 'categories'}
+            {plural(mine.length, 'saved reel')} · {userCategories} {userCategories === 1 ? 'category' : 'categories'}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={runImport} disabled={importing}>
+            {accounts.length > 0 ? (
+              <AccountPicker accounts={accounts} account={picked} onPick={pickAccount} onAdd={addAccount} onSignOut={signOut} />
+            ) : (
+              <Button size="sm" variant="outline" onClick={addAccount}>
+                <LogIn className="h-4 w-4" />
+                Sign in to Instagram
+              </Button>
+            )}
+            {pickedView && !pickedView.signedIn ? (
+              <Button size="sm" onClick={addAccount}>
+                <LogIn className="h-4 w-4" />
+                Sign in again
+              </Button>
+            ) : (
+              accounts.some((a) => a.signedIn) && (
+                <Button size="sm" onClick={fetchSaved} disabled={fetchingNow !== null}>
+                  <RefreshCw className={fetchingNow !== null ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+                  {fetchingNow !== null ? `Getting saved reels… ${fetchingNow}` : 'Get saved reels'}
+                </Button>
+              )
+            )}
+            <Button size="sm" variant={accounts.length ? 'outline' : 'default'} onClick={runImport} disabled={importing}>
               <Download className="h-4 w-4" />
               {importing ? 'Importing…' : 'Import export'}
             </Button>
@@ -190,14 +278,14 @@ export function ReelsPage() {
       </header>
 
       {reels.length === 0 ? (
-        <EmptyState onImport={runImport} importing={importing} />
+        <EmptyState onImport={runImport} importing={importing} onSignIn={accounts.length ? null : addAccount} />
       ) : (
         <>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
               <CategoryTabs
-                categories={categories}
-                total={reels.length}
+                categories={tabs}
+                total={mine.length}
                 tab={tab}
                 onTab={setTab}
                 onEdit={(c) => setEditing({ mode: 'edit', category: c })}
@@ -257,6 +345,8 @@ export function ReelsPage() {
         onMove={(id, categoryId) => move([id], categoryId)}
         onOpenExternal={openExternal}
         onClose={() => setPlaying(null)}
+        accounts={accounts}
+        onSignIn={addAccount}
       />
       <CategoryDialog
         open={editing !== null}
@@ -272,10 +362,22 @@ export function ReelsPage() {
   );
 }
 
-function EmptyState({ onImport, importing }: { onImport: () => void; importing: boolean }) {
+function EmptyState({ onImport, importing, onSignIn }: { onImport: () => void; importing: boolean; onSignIn: (() => void) | null }) {
   return (
     <div className="mt-10 rounded-2xl border bg-card p-6">
       <h2 className="text-base font-medium">Bring in your saved reels</h2>
+      {onSignIn && (
+        <>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Sign in to Instagram here and get them straight away, or import Instagram's download of your data.
+          </p>
+          <Button className="mt-4" variant="outline" onClick={onSignIn}>
+            <LogIn className="h-4 w-4" />
+            Sign in to Instagram
+          </Button>
+          <h3 className="mt-6 text-sm font-medium">Or import your data download</h3>
+        </>
+      )}
       <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
         <li>In Instagram, open Accounts Center, then Your information and permissions, then Download your information.</li>
         <li>Choose Some of your information, tick Saved, and pick the JSON format. Instagram emails you when it's ready.</li>

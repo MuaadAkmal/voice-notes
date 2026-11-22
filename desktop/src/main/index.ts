@@ -29,7 +29,8 @@ import { AutoPause } from './media/auto-pause';
 import { registerImageProtocol, registerNoteProtocol, registerNoteScheme, registerReelThumbProtocol } from './protocol';
 import { createPosterSource } from './reels/poster';
 import { createInstagramAccounts, type InstagramSide } from './reels/instagram-accounts';
-import { createInstagramSide } from './reels/instagram-session';
+import { createInstagramSide, lockDownSession } from './reels/instagram-session';
+import { allowWebview } from '../shared/reels/instagram-view';
 import { canAutoSort } from '../shared/reels/plan';
 import type { IgResponse } from '../shared/reels/instagram';
 import { ThumbQueue } from './reels/thumb-queue';
@@ -319,6 +320,44 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: REEL_VIDEO_URL_PATTERNS }, (details, callback) =>
     callback({ requestHeaders: withoutReferer(details.requestHeaders) }),
   );
+  // The Reels feed's Instagram view: only the dashboard may attach a <webview>, only to an Instagram reel page, in an
+  // Instagram account's session or the logged-out one, with no preload and the sandbox on (spec: Licensed reel view).
+  const knownPartition = (p: string) => store.reels.accounts().some((a) => store.reels.partitionOf(a.id) === p);
+  const openExternalUrl = async (url: string) => {
+    if (testing) openedExternal.push(url);
+    else await shell.openExternal(url);
+  };
+  app.on('web-contents-created', (_e, contents) => {
+    contents.on('will-attach-webview', (event, prefs, params) => {
+      const fromDashboard = !!dashboard && !dashboard.isDestroyed() && contents === dashboard.webContents;
+      const partition = params.partition || prefs.partition;
+      if (!fromDashboard || !allowWebview(params.src, partition, knownPartition)) {
+        log.warn('[reels] webview refused', params.src);
+        event.preventDefault();
+        return;
+      }
+      delete prefs.preload;
+      prefs.nodeIntegration = false;
+      prefs.contextIsolation = true;
+      prefs.sandbox = true;
+      prefs.partition = partition;
+      lockDownSession(partition!);
+      // Under test the view stays off the network.
+      if (testing) params.src = 'about:blank';
+    });
+    contents.on('did-attach-webview', (_e, guest) => {
+      guest.setBackgroundThrottling(false);
+      guest.setWindowOpenHandler(({ url }) => {
+        if (url.startsWith('https://')) void openExternalUrl(url);
+        return { action: 'deny' };
+      });
+      guest.on('will-navigate', (e, url) => {
+        if (url.startsWith('https://www.instagram.com/')) return;
+        e.preventDefault();
+        if (url.startsWith('https://')) void openExternalUrl(url);
+      });
+    });
+  });
   // System audio: answer the overlay's getDisplayMedia with Windows loopback ('what you hear').
   // The screen source is required by the API; the overlay drops the video track immediately.
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
