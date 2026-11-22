@@ -56,6 +56,7 @@ import {
   PomodoroCommandSchema,
   ReelAddCategorySchema,
   ReelCategoryIdOnlySchema,
+  ReelIdSchema,
   ReelIdsSchema,
   ReelMoveSchema,
   ReelShortcodeSchema,
@@ -89,12 +90,13 @@ import { type FileSync, fetchFailure } from './sync/files';
 import type { LocalWhisper } from './local-whisper';
 import type { CloudAsrClient } from './transcription/cloud-client';
 import { NotSignedIn, Offline } from './sync/http-server';
-import type { CloudUsageResult, MicLevel, MicTestResult, ReelVideo } from '../shared/channels';
+import type { CloudUsageResult, MicLevel, MicTestResult, ReelPageResult, ReelVideo } from '../shared/channels';
 import type { Secrets } from './transcription/secrets';
 import type { TranscriptionService } from './transcription/service';
 import type { WavBridge } from './transcription/wav-bridge';
 import type { RemindersService } from './reminders/service';
 import type { InstagramAccounts } from './reels/instagram-accounts';
+import type { ReelTranscriber } from './reels/transcriber';
 import { isReminder } from '../shared/reminder-command';
 
 type OverlayDeps = {
@@ -275,6 +277,10 @@ type DashboardDeps = {
   reelVideo: (shortcode: string) => Promise<ReelVideo>;
   /** While the reels feed is up, a covered or minimised dashboard isn't throttled, so the next reel still starts. */
   setFeedOpen: (open: boolean) => void;
+  /** Reels transcribed on demand, one at a time. */
+  reelTranscriber: Pick<ReelTranscriber, 'many'>;
+  /** A page in the Reels folder for a reel, transcribed first when it can be. */
+  makeReelPage: (id: string) => Promise<ReelPageResult>;
   /** Instagram accounts signed in to the Reels tab, and fetching what they saved. */
   instagram: Pick<InstagramAccounts, 'views' | 'signIn' | 'signOut' | 'fetch' | 'unsave'>;
   updates: Pick<UpdateService, 'status' | 'check' | 'restart'>;
@@ -361,6 +367,8 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   handle(Ch.ReelsSignOut, ReelAccountIdSchema, (id) => d.instagram.signOut(id));
   handle(Ch.ReelsFetch, ReelAccountIdSchema, (id) => d.instagram.fetch(id));
   handle(Ch.ReelsUnsave, ReelIdsSchema, (ids) => d.instagram.unsave(ids));
+  handle(Ch.ReelsTranscribe, ReelIdsSchema, (ids) => d.reelTranscriber.many(ids));
+  handle(Ch.ReelsMakePage, ReelIdSchema, (id) => d.makeReelPage(id));
   reelsEdit(Ch.ReelsSortOther, none, () => {
     if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
     return d.store.reels.sortOther();

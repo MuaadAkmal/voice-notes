@@ -3,6 +3,7 @@ import {
   fetchCollections,
   fetchSaved,
   mediaIdOf,
+  posterFromInfo,
   SELF_PATH,
   UNKNOWN_USERNAME,
   usernameFromSelf,
@@ -133,14 +134,26 @@ export function createInstagramAccounts(d: Deps) {
      * embed page. Asked of an account that saved it, else any signed-in one; null when none can say.
      */
     async video(shortcode: string): Promise<string | null> {
+      const url = videoFromInfo(await this.info(shortcode));
+      return url && isReelVideoUrl(url) ? url : null;
+    },
+
+    /** A reel's cover image the same way, for a thumbnail the public embed page doesn't give; null when none can say. */
+    async poster(shortcode: string): Promise<{ url: string; media: 'video' | 'image' } | null> {
+      const poster = posterFromInfo(await this.info(shortcode));
+      return poster && isReelVideoUrl(poster.url) ? poster : null;
+    },
+
+    /** The post's media info from a signed-in account (one that saved it first), or null. */
+    async info(shortcode: string): Promise<unknown> {
       const savers = d.store.saversOf(shortcode);
       const accounts = (await this.views()).filter((a) => a.signedIn);
       const account = accounts.find((a) => savers.includes(a.id)) ?? accounts[0];
       if (!account) return null;
       const client = d.side.client(account.partition);
       try {
-        const url = videoFromInfo((await client.get(`/api/v1/media/${mediaIdOf(shortcode)}/info/`)).json);
-        return url && isReelVideoUrl(url) ? url : null;
+        const res = await client.get(`/api/v1/media/${mediaIdOf(shortcode)}/info/`);
+        return res.status === 200 ? res.json : null;
       } catch {
         return null;
       } finally {

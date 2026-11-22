@@ -27,6 +27,9 @@ type Props = {
   onOpenExternal: (r: Reel) => void;
   onRemove: (ids: string[]) => void;
   onUnsave: (ids: string[]) => void;
+  /** On demand only. */
+  onTranscribe: (ids: string[]) => void;
+  onMakePage: (r: Reel) => void;
 };
 
 type Actions = Omit<Props, 'reels' | 'categories' | 'selected' | 'selecting'> & { targets: (r: Reel) => string[] };
@@ -46,6 +49,8 @@ export function ReelGrid({ reels, categories, selected, selecting, ...handlers }
       onOpenExternal: (r) => latest.current.onOpenExternal(r),
       onRemove: (ids) => latest.current.onRemove(ids),
       onUnsave: (ids) => latest.current.onUnsave(ids),
+      onTranscribe: (ids) => latest.current.onTranscribe(ids),
+      onMakePage: (r) => latest.current.onMakePage(r),
       // Acting on a tile that is part of the selection acts on the whole selection.
       targets: (r) => (latest.current.selected.has(r.id) ? [...latest.current.selected] : [r.id]),
     }),
@@ -102,6 +107,10 @@ const GridItem = memo(function GridItem({
           </ContextMenuSubContent>
         </ContextMenuSub>
         <ContextMenuItem onSelect={() => actions.onOpenExternal(r)}>Open on Instagram</ContextMenuItem>
+        {(selected || (r.transcript === null && r.media !== 'image')) && (
+          <ContextMenuItem onSelect={() => actions.onTranscribe(actions.targets(r))}>Transcribe</ContextMenuItem>
+        )}
+        <ContextMenuItem onSelect={() => actions.onMakePage(r)}>Make a page</ContextMenuItem>
         <ContextMenuSeparator />
         {(r.accounts.length > 0 || selected) && (
           <ContextMenuItem className="text-destructive" onSelect={() => actions.onUnsave(actions.targets(r))}>

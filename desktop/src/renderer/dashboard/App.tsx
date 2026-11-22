@@ -154,7 +154,7 @@ export function App() {
             ) : view.kind === 'pomodoro' ? (
               <PomodoroPage />
             ) : view.kind === 'reels' ? (
-              <ReelsPage />
+              <ReelsPage onOpenPage={openPage} />
             ) : view.kind === 'voice' ? (
               <VoicePage />
             ) : view.kind === 'settings' ? (

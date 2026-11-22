@@ -195,6 +195,11 @@ export const MIGRATIONS: string[] = [
    CREATE INDEX reel_saves_account ON reel_saves (account_id);`,
   // Instagram collection names already turned into categories (lowercase), so one the user deleted isn't made again.
   `CREATE TABLE reel_collections_seen (name TEXT PRIMARY KEY);`,
+  // A reel's transcript, made on demand (NULL = never, '' = no speech). Thumbnails the embed page couldn't give get
+  // one more round, now that a signed-in account can be asked for them.
+  `ALTER TABLE reels ADD COLUMN transcript TEXT;
+   ALTER TABLE reels ADD COLUMN transcribed_at INTEGER;
+   UPDATE reels SET thumb = 'pending', thumb_tries = 0 WHERE thumb IN ('failed', 'gone') AND removed_at IS NULL;`,
 ];
 
 export function migrate(db: Database.Database): void {

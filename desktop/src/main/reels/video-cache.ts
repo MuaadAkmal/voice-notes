@@ -4,7 +4,7 @@ import type { ReelVideo } from '../../shared/channels';
 const KEEP_MS = 30 * 60_000;
 const VIDEO_HOSTS = ['.fbcdn.net', '.cdninstagram.com'];
 
-/** Only an https file on Instagram's own video hosts is handed to the dashboard's player. */
+/** Only an https file on Instagram's own media hosts is handed to the dashboard's player (or fetched for a thumbnail). */
 export function isReelVideoUrl(raw: string): boolean {
   let url: URL;
   try {

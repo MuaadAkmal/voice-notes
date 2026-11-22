@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { launch, type TestApp } from './launch';
 import { mediaIdOf } from '../../src/shared/reels/instagram';
@@ -243,4 +247,71 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
   await expect(d.getByText('Unsaved 1 reel on Instagram')).toBeVisible();
   await expect.poll(unsaved).toEqual(['bob BOB0001', 'bob SHARED1']);
   await expect(d.getByTestId('reel-tile')).toHaveCount(2);
+});
+
+test('a reel is transcribed only when asked, its words are searchable, and Make a page puts it in a Reels page', async () => {
+  // One local server: the reel's "video" (a WAV the dashboard decodes) and a Whisper server that hears a sentence.
+  const tone = fs.readFileSync(path.join(__dirname, 'fixtures', 'tone.wav'));
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET') return void res.writeHead(200, { 'content-type': 'video/mp4' }).end(tone);
+    req.resume();
+    req.on('end', () => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ text: ' boil the pasta for nine minutes' })));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    t = await launch();
+    const d = t.dashboard;
+    await t.app.evaluate((_e, url) => {
+      const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
+      h.reels.videos.GYM01 = { kind: 'ok', url };
+    }, `${base}/gym01.mp4`);
+    await d.evaluate(
+      (u) => window.dashboardApi.setSettings({ transcription: { provider: 'server', baseUrl: u, model: 'whisper', localModel: null } }),
+      `${base}/v1`,
+    );
+    await signInWithSix();
+    // Nothing is transcribed on its own.
+    await d.getByRole('textbox', { name: 'Search reels' }).fill('pasta');
+    await expect(d.getByText('No reels match.')).toBeVisible();
+    await d.getByRole('textbox', { name: 'Search reels' }).fill('');
+
+    await d.getByRole('button', { name: /^@coach_a/ }).click({ button: 'right' });
+    await d.getByRole('menuitem', { name: 'Transcribe' }).click();
+    await expect(d.getByText('Transcribed', { exact: true })).toBeVisible();
+    await d.getByRole('textbox', { name: 'Search reels' }).fill('nine minutes');
+    await expect(d.getByTestId('reel-tile')).toHaveCount(1);
+
+    // The player shows the transcript, and offers no second Transcribe.
+    await d.getByRole('button', { name: /^@coach_a/ }).click();
+    const player = d.getByTestId('reel-player');
+    await expect(player.getByTestId('reel-transcript')).toContainText('boil the pasta for nine minutes');
+    await expect(player.getByRole('button', { name: 'Transcribe' })).toHaveCount(0);
+    await d.screenshot({ path: '.superpowers/shots/reels-transcript.png' });
+
+    // Make a page: in a Reels folder, titled from the caption, with the transcript; Open goes to it.
+    await player.getByRole('button', { name: 'Make a page' }).click();
+    await expect(d.getByText('Made a page in Reels')).toBeVisible();
+    await d.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(player).toHaveCount(0);
+    await expect(d.getByLabel('Title')).toHaveValue('Leg day finisher');
+    await expect(d.locator('.cm-content')).toContainText('boil the pasta for nine minutes');
+
+    // A reel Instagram won't hand over still gets its page, and the toast says why it has no transcript.
+    await d.getByRole('button', { name: /^Reels/ }).first().click();
+    await d.getByRole('textbox', { name: 'Search reels' }).fill('');
+    await d.getByRole('button', { name: /^@keys/ }).click({ button: 'right' });
+    await d.getByRole('menuitem', { name: 'Make a page' }).click();
+    await expect(d.getByText(/^Made a page without a transcript: Instagram doesn't share this reel's video here/)).toBeVisible();
+    // Both in the one Reels folder.
+    await expect
+      .poll(async () => {
+        const [pages, folders] = await d.evaluate(() => Promise.all([window.dashboardApi.listPages(), window.dashboardApi.listFolders()]));
+        const reels = folders.filter((f) => f.name === 'Reels');
+        return [reels.length, pages.filter((p) => p.folderId === reels[0]?.id).map((p) => p.title).sort()];
+      })
+      .toEqual([1, ['Leg day finisher', 'Piano cover of an old song']]);
+  } finally {
+    server.close();
+  }
 });

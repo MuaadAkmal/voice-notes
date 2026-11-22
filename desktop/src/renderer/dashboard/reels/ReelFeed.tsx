@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookmarkX, ChevronDown, ChevronUp, ExternalLink, Loader2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, BookmarkX, ChevronDown, ChevronUp, ExternalLink, FilePlus, Loader2, Play, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -26,6 +26,11 @@ type Props = {
   onOpenExternal: (r: Reel) => void;
   /** Unsave the reel on Instagram (offered when a signed-in account here saved it). */
   onUnsave: (r: Reel) => void;
+  /** On demand only: the transcript shows in the side panel once it's back. */
+  onTranscribe: (r: Reel) => void;
+  onMakePage: (r: Reel) => void;
+  /** Reels being transcribed or made into a page right now. */
+  working: Set<string>;
   onClose: () => void;
   /** Signed-in Instagram accounts: licensed reels play on Instagram's page in one of their sessions. */
   accounts: ReelAccountView[];
@@ -45,7 +50,7 @@ const readMuted = () => {
  * starts the next (passing over ones deleted from Instagram); licensed-music reels play on Instagram's own page.
  * It keeps playing behind other windows.
  */
-export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onClose, accounts, onSignIn }: Props) {
+export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onTranscribe, onMakePage, working, onClose, accounts, onSignIn }: Props) {
   const open = activeId !== null;
   const at = Math.max(0, reels.findIndex((r) => r.id === activeId));
   const reel = open ? reels[at] : undefined;
@@ -238,6 +243,19 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                   ))}
                 </div>
               )}
+              {reel.transcript !== null ? (
+                <section data-testid="reel-transcript" className="rounded-lg bg-white/5 p-3">
+                  <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-white/50">Transcript</h3>
+                  <p className="whitespace-pre-wrap break-words text-sm text-white/90">{reel.transcript || 'No speech.'}</p>
+                </section>
+              ) : (
+                working.has(reel.id) && (
+                  <p className="flex items-center gap-2 text-sm text-white/60">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Transcribing…
+                  </p>
+                )
+              )}
               <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
                 <Select value={reel.categoryId} onValueChange={(c) => onMove(reel.id, c)}>
                   <SelectTrigger aria-label="Category" className="w-44 border-white/20 bg-transparent text-white">
@@ -254,6 +272,26 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                 <Button variant="outline" className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => onOpenExternal(reel)}>
                   <ExternalLink className="h-4 w-4" />
                   Open on Instagram
+                </Button>
+                {reel.transcript === null && reel.media !== 'image' && (
+                  <Button
+                    variant="outline"
+                    className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                    disabled={working.has(reel.id)}
+                    onClick={() => onTranscribe(reel)}
+                  >
+                    <AudioLines className="h-4 w-4" />
+                    Transcribe
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                  disabled={working.has(reel.id)}
+                  onClick={() => onMakePage(reel)}
+                >
+                  <FilePlus className="h-4 w-4" />
+                  Make a page
                 </Button>
                 {reel.accounts.length > 0 && (
                   <Button variant="outline" className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => onUnsave(reel)}>

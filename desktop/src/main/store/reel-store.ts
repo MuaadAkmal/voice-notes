@@ -25,8 +25,13 @@ type ReelRow = {
   thumb: Reel['thumb'];
   media: Reel['media'];
   accounts: string | null;
+  transcript: string | null;
 };
 type AccountRow = { id: string; username: string; fetched_at: number | null };
+// The accounts that saved a reel, in the order they were added (GROUP_CONCAT alone keeps no order).
+const ACCOUNTS_OF = `(SELECT GROUP_CONCAT(account_id) FROM (
+   SELECT s.account_id FROM reel_saves s LEFT JOIN reel_accounts a ON a.id = s.account_id
+   WHERE s.reel_id = r.id ORDER BY a.added_at, a.rowid))`;
 
 const toCategory = (r: CategoryRow): ReelCategory => ({
   id: r.id,
@@ -52,6 +57,7 @@ const toReel = (r: ReelRow): Reel => ({
   thumb: r.thumb,
   media: r.media,
   accounts: r.accounts ? r.accounts.split(',') : [],
+  transcript: r.transcript,
 });
 
 const toAccount = (r: AccountRow): ReelAccount => ({ id: r.id, username: r.username, fetchedAt: r.fetched_at });
@@ -117,11 +123,27 @@ export class ReelStore {
   list(): Reel[] {
     const rows = this.sqlite
       .prepare(
-        `SELECT r.*, (SELECT GROUP_CONCAT(s.account_id) FROM reel_saves s WHERE s.reel_id = r.id) AS accounts
+        `SELECT r.*, ${ACCOUNTS_OF} AS accounts
          FROM reels r WHERE r.removed_at IS NULL ORDER BY r.saved_at DESC, r.shortcode`,
       )
       .all() as ReelRow[];
     return rows.map(toReel);
+  }
+
+  /** One reel not removed, or undefined. */
+  get(id: string): Reel | undefined {
+    const row = this.sqlite
+      .prepare(
+        `SELECT r.*, ${ACCOUNTS_OF} AS accounts
+         FROM reels r WHERE r.id = ? AND r.removed_at IS NULL`,
+      )
+      .get(id) as ReelRow | undefined;
+    return row && toReel(row);
+  }
+
+  /** What's said in it ('' = no speech). */
+  setTranscript(id: string, text: string): void {
+    this.sqlite.prepare('UPDATE reels SET transcript = ?, transcribed_at = ? WHERE id = ?').run(text, this.now(), id);
   }
 
   /** Signed-in Instagram accounts, in the order they were added. */

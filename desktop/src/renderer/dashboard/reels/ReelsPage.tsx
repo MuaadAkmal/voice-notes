@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import type { Reel, ReelAccountView, ReelCategory, Settings } from '../../../shared/channels';
 import { cleanIpcError } from '../../../shared/format';
 import { rangeSelect, toggle } from '../../../shared/reels/selection';
-import { byAccount, fetchResultText, filterReels, unsaveResultText, withCounts } from '../../../shared/reels/view';
+import { byAccount, fetchResultText, filterReels, transcribeResultText, unsaveResultText, withCounts } from '../../../shared/reels/view';
 import { onDropped } from '../dnd';
 import { Avatar } from '../Avatar';
 import { useConfirm } from '../ConfirmDialog';
@@ -34,7 +34,7 @@ const readAccount = () => {
 type Editing = { mode: 'new' } | { mode: 'move-new' } | { mode: 'edit'; category: ReelCategory } | null;
 
 /** Saved Instagram reels from the user's signed-in accounts, in their own categories, laid out like a profile. */
-export function ReelsPage() {
+export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) {
   const toast = useToast();
   const confirm = useConfirm();
   const account = useAccount();
@@ -63,6 +63,17 @@ export function ReelsPage() {
   const [anchor, setAnchor] = useState<string | null>(null);
   // Reels just removed or being unsaved: off the screen before main's answer.
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  // Reels being transcribed (or made into a page) right now.
+  const [working, setWorking] = useState<Set<string>>(new Set());
+  const work = (ids: string[], on: boolean) =>
+    setWorking((w) => {
+      const next = new Set(w);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
   const endSelection = () => {
     setSelecting(false);
     setSelected(new Set());
@@ -184,6 +195,43 @@ export function ReelsPage() {
       fail(e);
     } finally {
       unhide(ids);
+    }
+  };
+  // On demand only: the reels asked for that aren't transcribed yet (photos have nothing to hear).
+  const transcribe = async (ids: string[]) => {
+    const byId = new Map((reels ?? []).map((r) => [r.id, r]));
+    const todo = ids.filter((id) => {
+      const r = byId.get(id);
+      return r && r.transcript === null && r.media !== 'image' && !working.has(id);
+    });
+    if (ids.some((id) => selected.has(id))) endSelection();
+    if (todo.length === 0) return toast(ids.length === 1 ? 'Already transcribed' : 'Nothing left to transcribe');
+    work(todo, true);
+    if (todo.length > 1) toast(`Transcribing ${plural(todo.length, 'reel')}…`);
+    try {
+      toast(transcribeResultText(await api.reelsTranscribe(todo)));
+    } catch (e) {
+      fail(e);
+    } finally {
+      work(todo, false);
+    }
+  };
+  const makePage = async (r: Reel) => {
+    if (working.has(r.id)) return;
+    work([r.id], true);
+    try {
+      const { pageId, error } = await api.reelsMakePage(r.id);
+      toast(error ? `Made a page without a transcript: ${error}` : 'Made a page in Reels', {
+        label: 'Open',
+        onClick: () => {
+          setPlaying(null);
+          onOpenPage(pageId);
+        },
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      work([r.id], false);
     }
   };
   const openExternal = (r: Reel) => api.openExternal(r.url).catch(fail);
@@ -318,6 +366,8 @@ export function ReelsPage() {
                 onOpenExternal={openExternal}
                 onRemove={remove}
                 onUnsave={unsave}
+                onTranscribe={transcribe}
+                onMakePage={makePage}
               />
             ) : (
               <p className="py-16 text-center text-sm text-muted-foreground">{query ? 'No reels match.' : 'No reels here yet.'}</p>
@@ -331,6 +381,7 @@ export function ReelsPage() {
               onNewCategory={() => setEditing({ mode: 'move-new' })}
               onRemove={() => remove([...selected])}
               onUnsave={() => unsave([...selected])}
+              onTranscribe={() => transcribe([...selected])}
               onSelectAll={() => setSelected((sel) => new Set([...sel, ...shown.map((r) => r.id)]))}
               onCancel={endSelection}
             />
@@ -346,6 +397,9 @@ export function ReelsPage() {
         onMove={(id, categoryId) => move([id], categoryId)}
         onOpenExternal={openExternal}
         onUnsave={(r) => unsave([r.id])}
+        onTranscribe={(r) => transcribe([r.id])}
+        onMakePage={makePage}
+        working={working}
         onClose={() => setPlaying(null)}
         accounts={accounts}
         onSignIn={addAccount}

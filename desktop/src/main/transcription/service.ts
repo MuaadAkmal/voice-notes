@@ -111,6 +111,27 @@ export class TranscriptionService {
     }
   }
 
+  /** Any clip (a reel's sound), outside the queue and word for word: its cleaned text. Throws when it can't. */
+  async transcribeClip(audio: Uint8Array, filename: string, language: TranscribeLanguage): Promise<string> {
+    const ep = await this.d.endpoint();
+    try {
+      const { text } = await this.transcribe({
+        ...cloudFlag(ep),
+        ...this.wordsFor(ep),
+        baseUrl: ep.baseUrl,
+        model: ep.model,
+        apiKey: ep.apiKey,
+        language: language === 'auto' ? null : language,
+        audio,
+        filename,
+        ...(ep.local ? { timeoutMs: LOCAL_MIN_TIMEOUT_MS } : {}),
+      });
+      return cleanTranscript(text);
+    } finally {
+      ep.release();
+    }
+  }
+
   /** One second of silence through the same client: checks URL, key and model together. */
   test(baseUrl: string, model: string): Promise<TestResult> {
     return this.probe(async () => ({ baseUrl, model, apiKey: this.d.secrets.get('server'), local: false, cloud: false, release: () => undefined }));

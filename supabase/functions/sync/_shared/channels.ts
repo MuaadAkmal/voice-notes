@@ -175,6 +175,7 @@ export type Reel = {
   thumb: 'pending' | 'ready' | 'failed' | 'gone';
   media: 'video' | 'image' | 'unknown';
   accounts: string[]; // ids of the signed-in Instagram accounts that saved it; [] once they all signed out
+  transcript: string | null; // what's said in it, on demand: null = not transcribed, '' = no speech
 };
 /** An Instagram account signed in to the Reels tab; `fetchedAt` is when its saved reels were last fetched in full. */
 export type ReelAccount = { id: string; username: string; fetchedAt: number | null };
@@ -190,9 +191,13 @@ export type ReelFetchResult = {
   /** The account's Instagram collections: categories made from them, and reels moved into them. */
   fromCollections: { created: string[]; moved: number };
 };
-/** What adding a batch of saved reels did. */
 /** Unsaving reels on Instagram: how many went (and left the app), how many are still saved, and accounts to sign in to again. */
 export type ReelUnsaveResult = { unsaved: number; stillSaved: number; signInAgain: string[] };
+/** Transcribing reels: how many got a transcript, how many didn't, and the first failure's reason. */
+export type ReelTranscribeResult = { done: number; failed: number; error: string | null };
+/** A page made from a reel; `error` says why it has no transcript (it was made anyway). */
+export type ReelPageResult = { pageId: string; error: string | null };
+/** What adding a batch of saved reels did. */
 export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number };
 /** A reel's video file, read from its public embed page: `none` when Instagram only offers it on Instagram (licensed music). */
 export type ReelVideo =
@@ -366,6 +371,8 @@ export const Ch = {
   ReelsMove: 'reels:move', // { ids, categoryId }
   ReelsRemove: 'reels:remove', // ids
   ReelsUnsave: 'reels:unsave', // ids → ReelUnsaveResult
+  ReelsTranscribe: 'reels:transcribe', // ids → ReelTranscribeResult (one reel at a time; on demand only)
+  ReelsMakePage: 'reels:make-page', // id → ReelPageResult (transcribes first when it can)
   ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
   ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
   ReelsVideo: 'reels:video', // shortcode → ReelVideo

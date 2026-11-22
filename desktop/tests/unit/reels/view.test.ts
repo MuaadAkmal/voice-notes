@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Reel, ReelFetchResult } from '../../../src/shared/channels';
-import { byAccount, fetchResultText, filterReels, importSummaryText, unsaveResultText, withCounts } from '../../../src/shared/reels/view';
+import { byAccount, fetchResultText, filterReels, importSummaryText, transcribeResultText, unsaveResultText, withCounts } from '../../../src/shared/reels/view';
 
 const reel = (r: Partial<Reel>): Reel => ({
   id: r.shortcode ?? 'x',
@@ -17,6 +17,7 @@ const reel = (r: Partial<Reel>): Reel => ({
   thumb: 'pending',
   media: 'unknown',
   accounts: [],
+  transcript: null,
   ...r,
 });
 const reels = [
@@ -94,4 +95,20 @@ it('says how an unsave went', () => {
     "Couldn't unsave 2 reels: sign in again to @bob, @eve",
   );
   expect(unsaveResultText({ unsaved: 0, stillSaved: 1, signInAgain: [] })).toBe("Couldn't unsave 1 reel on Instagram");
+});
+
+it('search matches what is said in a transcribed reel', () => {
+  const said = [...reels, reel({ shortcode: 'D', caption: 'watch this', transcript: 'Preheat the oven to two hundred degrees' })];
+  expect(codes(filterReels(said, 'all', 'oven'))).toEqual(['D']);
+  expect(codes(filterReels(said, 'all', 'preheat watch'))).toEqual(['D']);
+});
+
+it('says how transcribing went', () => {
+  expect(transcribeResultText({ done: 1, failed: 0, error: null })).toBe('Transcribed');
+  expect(transcribeResultText({ done: 4, failed: 0, error: null })).toBe('Transcribed 4 reels');
+  expect(transcribeResultText({ done: 0, failed: 1, error: "You're offline" })).toBe("Couldn't transcribe: You're offline");
+  expect(transcribeResultText({ done: 0, failed: 3, error: 'Set up transcription first' })).toBe("Couldn't transcribe 3 reels: Set up transcription first");
+  expect(transcribeResultText({ done: 2, failed: 1, error: 'This reel is no longer on Instagram' })).toBe(
+    "Transcribed 2 · 1 couldn't be: This reel is no longer on Instagram",
+  );
 });

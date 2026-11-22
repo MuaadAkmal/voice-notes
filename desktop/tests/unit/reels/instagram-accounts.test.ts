@@ -249,6 +249,41 @@ it('no video file: nobody signed in, no video in the answer, a link off Instagra
   expect(await ig.video('AAA01')).toBeNull();
 });
 
+const POSTER = 'https://scontent.cdninstagram.com/v/cover.jpg';
+const coverInfo = (url: string, video = true): IgResponse => ({
+  status: 200,
+  json: {
+    items: [
+      {
+        code: 'AAA01',
+        image_versions2: { candidates: [{ width: 320, height: 568, url: `${url}?small` }, { width: 1080, height: 1920, url }] },
+        ...(video ? { video_versions: [{ width: 720, height: 1280, url: VIDEO }] } : {}),
+      },
+    ],
+  },
+});
+
+it('asks a signed-in account for a reel’s cover image, the biggest one, and whether it’s a video', async () => {
+  const ig = make();
+  side.signIns.push({ igUserId: '111', username: 'alice' });
+  await ig.signIn();
+  side.other.set(AAA01_INFO, coverInfo(POSTER));
+  expect(await ig.poster('AAA01')).toEqual({ url: POSTER, media: 'video' });
+  side.other.set(AAA01_INFO, coverInfo(POSTER, false));
+  expect(await ig.poster('AAA01')).toEqual({ url: POSTER, media: 'image' });
+});
+
+it('no cover image: nobody signed in, a refused request, or a link off Instagram’s hosts', async () => {
+  const ig = make();
+  expect(await ig.poster('AAA01')).toBeNull();
+  side.signIns.push({ igUserId: '111', username: 'alice' });
+  await ig.signIn();
+  side.other.set(AAA01_INFO, { status: 429, json: { items: [{ image_versions2: { candidates: [{ url: POSTER }] } }] } });
+  expect(await ig.poster('AAA01')).toBeNull();
+  side.other.set(AAA01_INFO, coverInfo('https://evil.example.com/a.jpg'));
+  expect(await ig.poster('AAA01')).toBeNull();
+});
+
 it('an account signed in without its username learns it on the next fetch', async () => {
   const ig = make();
   side.signIns.push({ igUserId: '111', username: UNKNOWN_USERNAME });

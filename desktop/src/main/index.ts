@@ -34,6 +34,9 @@ import { allowWebview } from '../shared/reels/instagram-view';
 import { canAutoSort } from '../shared/reels/plan';
 import type { IgResponse, UnsaveOutcome } from '../shared/reels/instagram';
 import { ThumbQueue } from './reels/thumb-queue';
+import { withAccountPoster } from './reels/poster-fallback';
+import { makeReelPage } from './reels/reel-page';
+import { createReelTranscriber } from './reels/transcriber';
 import { createVideoSource } from './reels/video';
 import { REEL_VIDEO_URL_PATTERNS, VideoCache, withoutReferer } from './reels/video-cache';
 import { RecorderController } from './recorder/controller';
@@ -116,6 +119,8 @@ const HIDDEN_ARG = '--hidden'; // passed by the login item so startup stays sile
 // No answer counts as "nothing playing". The probe waits for the note's mic to open, then samples ~300 ms.
 const PROBE_TIMEOUT_MS = 2000;
 const DICTATION_PRUNE_MS = 60 * 60_000;
+// A reel's video file, downloaded to transcribe it (reels run up to a few minutes; their files a few MB a minute).
+const REEL_VIDEO_MAX_BYTES = 200 * 1024 * 1024;
 let isQuitting = false;
 // Any quit (tray, update, a relaunch into another profile) lets the dashboard close instead of hiding, in both modes.
 app.on('before-quit', () => (isQuitting = true));
@@ -1276,7 +1281,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   const reelThumbs = posterSource
     ? new ThumbQueue({
         store: store.reels,
-        source: posterSource,
+        // A thumbnail the embed page can't give comes through a signed-in account, when there is one.
+        source: withAccountPoster({ source: posterSource, poster: (code) => instagram.poster(code), fromUrl: posterSource.fromUrl }),
         writeFile: (p, b) => {
           fs.mkdirSync(path.dirname(p), { recursive: true });
           fs.writeFileSync(p, b);
@@ -1426,6 +1432,21 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
       if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.send(Ch.TranscriptionStatus, status);
     },
   });
+  // Reels transcribed on demand (Transcribe, Make a page): the video file, its sound, the same provider as notes.
+  const reelTranscriber = createReelTranscriber({
+    store: store.reels,
+    video: (shortcode) => reelVideos.get(shortcode),
+    download: async (url) => {
+      const res = await net.fetch(url);
+      if (!res.ok) throw new Error("Couldn't get this reel's video");
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > REEL_VIDEO_MAX_BYTES) throw new Error('This reel is too long to transcribe');
+      return bytes;
+    },
+    toWav,
+    transcribe: (wav, name) => transcription.transcribeClip(wav, name, settings.transcribeLanguage),
+    changed: () => toDashboard(Ch.ReelsChanged),
+  });
   // Polished audio and the user's voice clone, through the same Cloud client and WAV conversion.
   const polished = new PolishedAudio({
     store,
@@ -1540,6 +1561,21 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     },
     reelsChanged: () => toDashboard(Ch.ReelsChanged),
     reelVideo: (shortcode) => reelVideos.get(shortcode),
+    reelTranscriber,
+    makeReelPage: (id) =>
+      makeReelPage(
+        {
+          reels: store.reels,
+          transcriber: reelTranscriber,
+          folders: store.folders,
+          pages: store.pages,
+          changed: () => {
+            toDashboard(Ch.FoldersChanged);
+            toDashboard(Ch.PagesChanged);
+          },
+        },
+        id,
+      ),
     setFeedOpen: (open) => {
       if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.setBackgroundThrottling(!open);
     },

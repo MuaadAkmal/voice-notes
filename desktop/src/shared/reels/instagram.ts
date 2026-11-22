@@ -90,6 +90,19 @@ export function videoFromInfo(json: unknown): string | null {
   return best ? str(best.url) : null;
 }
 
+/** The biggest still image in a media-info answer (a carousel's first slide) and whether the post is a video, or null. */
+export function posterFromInfo(json: unknown): { url: string; media: 'video' | 'image' } | null {
+  const item = isObj(json) && Array.isArray(json.items) && isObj(json.items[0]) ? json.items[0] : null;
+  if (!item) return null;
+  const slide = Array.isArray(item.carousel_media) && isObj(item.carousel_media[0]) ? item.carousel_media[0] : null;
+  const images = isObj(item.image_versions2) ? item.image_versions2 : slide && isObj(slide.image_versions2) ? slide.image_versions2 : null;
+  const candidates = images && Array.isArray(images.candidates) ? images.candidates.filter(isObj) : [];
+  const size = (v: Record<string, unknown>) => (Number(v.width) || 0) * (Number(v.height) || 0);
+  const best = candidates.filter((v) => str(v.url)).sort((a, b) => size(b) - size(a))[0];
+  if (!best) return null;
+  return { url: str(best.url), media: Array.isArray(item.video_versions) && item.video_versions.length ? 'video' : 'image' };
+}
+
 /** null when the answer is a usable page. */
 export function classifyFailure(res: IgResponse): Exclude<FetchKind, 'done' | 'offline'> | null {
   const body = isObj(res.json) ? res.json : null;

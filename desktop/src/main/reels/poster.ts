@@ -103,7 +103,7 @@ export function hiddenEmbedWindow(): EmbedWindow {
 }
 
 /** Loads each reel's public embed page in one hidden window and saves its poster image. */
-export function createPosterSource(): PosterSource & { close(): void } {
+export function createPosterSource(): PosterSource & { fromUrl(url: string, media: 'video' | 'image'): Promise<PosterResult>; close(): void } {
   const ses = session.fromPartition(PARTITION);
   const embed = hiddenEmbedWindow();
 
@@ -122,6 +122,21 @@ export function createPosterSource(): PosterSource & { close(): void } {
     return page;
   };
 
+  /** An image file (from the embed page, or a signed-in account's media info) as a tile. */
+  const fromUrl = async (url: string, media: 'video' | 'image'): Promise<PosterResult> => {
+    let res: Response;
+    try {
+      res = await ses.fetch(url);
+    } catch (e) {
+      return failed(netError(e));
+    }
+    if (res.status === 429) return { kind: 'retry', rateLimited: true };
+    if (!res.ok) return { kind: 'retry' };
+    const tile = toTile(Buffer.from(await res.arrayBuffer()));
+    if (!tile) return { kind: 'retry' };
+    return { kind: 'ok', jpeg: tile, media };
+  };
+
   return {
     async fetch(shortcode: string): Promise<PosterResult> {
       if (!net.isOnline()) return { kind: 'offline' };
@@ -132,18 +147,9 @@ export function createPosterSource(): PosterSource & { close(): void } {
       const page = await read(embed.window());
       if (page.gone && !page.poster) return { kind: 'gone' };
       if (!page.poster || !page.poster.startsWith('https://')) return { kind: 'retry' };
-      let res: Response;
-      try {
-        res = await ses.fetch(page.poster);
-      } catch (e) {
-        return failed(netError(e));
-      }
-      if (res.status === 429) return { kind: 'retry', rateLimited: true };
-      if (!res.ok) return { kind: 'retry' };
-      const tile = toTile(Buffer.from(await res.arrayBuffer()));
-      if (!tile) return { kind: 'retry' };
-      return { kind: 'ok', jpeg: tile, media: page.video ? 'video' : 'image' };
+      return fromUrl(page.poster, page.video ? 'video' : 'image');
     },
+    fromUrl,
     close: () => embed.close(),
   };
 }

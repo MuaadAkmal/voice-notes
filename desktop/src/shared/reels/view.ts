@@ -1,13 +1,13 @@
-import type { ImportSummary, Reel, ReelCategory, ReelFetchKind, ReelFetchResult, ReelUnsaveResult } from '../channels';
+import type { ImportSummary, Reel, ReelCategory, ReelFetchKind, ReelFetchResult, ReelTranscribeResult, ReelUnsaveResult } from '../channels';
 import { normalize } from '../search';
 
-/** The tab ('all' or a category id), then the search box: every word must appear in the caption, hashtags or creator. */
+/** The tab ('all' or a category id), then the search box: every word must appear in the caption, hashtags, creator or transcript. */
 export function filterReels(reels: Reel[], tab: string, query: string): Reel[] {
   const inTab = tab === 'all' ? reels : reels.filter((r) => r.categoryId === tab);
   const words = normalize(query).replace(/[#@]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 0) return inTab;
   return inTab.filter((r) => {
-    const text = normalize([r.caption, r.hashtags.join(' '), r.creator, r.creatorName].join(' '));
+    const text = normalize([r.caption, r.hashtags.join(' '), r.creator, r.creatorName, r.transcript ?? ''].join(' '));
     return words.every((w) => text.includes(w));
   });
 }
@@ -63,4 +63,12 @@ export function unsaveResultText(r: ReelUnsaveResult): string {
   const why = r.signInAgain.length ? `: sign in again to ${r.signInAgain.map((u) => `@${u}`).join(', ')}` : ' on Instagram';
   if (r.unsaved === 0) return `Couldn't unsave ${reels(r.stillSaved)}${why}`;
   return `Unsaved ${reels(r.unsaved)} on Instagram · ${r.stillSaved} still saved, kept here`;
+}
+
+/** The toast after transcribing reels. */
+export function transcribeResultText(r: ReelTranscribeResult): string {
+  if (r.failed === 0) return r.done === 1 ? 'Transcribed' : `Transcribed ${r.done} reels`;
+  const why = r.error ? `: ${r.error}` : '';
+  if (r.done === 0) return `Couldn't transcribe${r.failed === 1 ? '' : ` ${r.failed} reels`}${why}`;
+  return `Transcribed ${r.done} · ${r.failed} couldn't be${why}`;
 }
