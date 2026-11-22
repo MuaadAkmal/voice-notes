@@ -16,6 +16,7 @@ const reel = (r: Partial<Reel>): Reel => ({
   sortedBy: 'auto',
   thumb: 'pending',
   media: 'unknown',
+  accounts: [],
   ...r,
 });
 const reels = [

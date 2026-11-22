@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import type { ImportSummary, Reel, ReelCategory } from '../../shared/channels';
+import type { ImportSummary, Reel, ReelAccount, ReelCategory } from '../../shared/channels';
 import { chooseCategory } from '../../shared/reels/auto-sort';
 import type { ParsedReel } from '../../shared/reels/export';
 
@@ -24,7 +24,9 @@ type ReelRow = {
   sorted_by: Reel['sortedBy'];
   thumb: Reel['thumb'];
   media: Reel['media'];
+  accounts: string | null;
 };
+type AccountRow = { id: string; username: string; fetched_at: number | null };
 
 const toCategory = (r: CategoryRow): ReelCategory => ({
   id: r.id,
@@ -49,7 +51,10 @@ const toReel = (r: ReelRow): Reel => ({
   sortedBy: r.sorted_by,
   thumb: r.thumb,
   media: r.media,
+  accounts: r.accounts ? r.accounts.split(',') : [],
 });
+
+const toAccount = (r: AccountRow): ReelAccount => ({ id: r.id, username: r.username, fetchedAt: r.fetched_at });
 
 /** Saved Instagram reels and the categories they're sorted into. Shares NoteStore's connection; this PC only, never synced. */
 export class ReelStore {
@@ -111,9 +116,87 @@ export class ReelStore {
   /** Every reel not removed, newest saved first. */
   list(): Reel[] {
     const rows = this.sqlite
-      .prepare('SELECT * FROM reels WHERE removed_at IS NULL ORDER BY saved_at DESC, shortcode')
+      .prepare(
+        `SELECT r.*, (SELECT GROUP_CONCAT(s.account_id) FROM reel_saves s WHERE s.reel_id = r.id) AS accounts
+         FROM reels r WHERE r.removed_at IS NULL ORDER BY r.saved_at DESC, r.shortcode`,
+      )
       .all() as ReelRow[];
     return rows.map(toReel);
+  }
+
+  /** Signed-in Instagram accounts, in the order they were added. */
+  accounts(): ReelAccount[] {
+    const rows = this.sqlite.prepare('SELECT id, username, fetched_at FROM reel_accounts ORDER BY added_at, rowid').all() as AccountRow[];
+    return rows.map(toAccount);
+  }
+
+  /**
+   * A signed-in account. The same Instagram user signing in again keeps its entry (and its saves) and takes the new
+   * session; the old session's partition comes back so its storage can be cleared.
+   */
+  addAccount(igUserId: string, username: string, partition: string): { account: ReelAccount; replacedPartition: string | null } {
+    const known = this.sqlite.prepare('SELECT id, partition FROM reel_accounts WHERE ig_user_id = ?').get(igUserId) as
+      | { id: string; partition: string }
+      | undefined;
+    if (known) {
+      this.sqlite.prepare('UPDATE reel_accounts SET username = ?, partition = ? WHERE id = ?').run(username, partition, known.id);
+      const row = this.sqlite.prepare('SELECT id, username, fetched_at FROM reel_accounts WHERE id = ?').get(known.id) as AccountRow;
+      return { account: toAccount(row), replacedPartition: known.partition === partition ? null : known.partition };
+    }
+    const id = randomUUID();
+    this.sqlite
+      .prepare('INSERT INTO reel_accounts (id, ig_user_id, username, partition, added_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, igUserId, username, partition, this.now());
+    return { account: { id, username, fetchedAt: null }, replacedPartition: null };
+  }
+
+  partitionOf(id: string): string | undefined {
+    return (this.sqlite.prepare('SELECT partition FROM reel_accounts WHERE id = ?').get(id) as { partition: string } | undefined)?.partition;
+  }
+
+  /** Forgets the account and what it saved; the reels stay. Returns its partition, to clear. */
+  removeAccount(id: string): string | undefined {
+    const partition = this.partitionOf(id);
+    if (partition === undefined) return undefined;
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare('DELETE FROM reel_saves WHERE account_id = ?').run(id);
+      this.sqlite.prepare('DELETE FROM reel_accounts WHERE id = ?').run(id);
+    })();
+    return partition;
+  }
+
+  markFetched(id: string): void {
+    this.sqlite.prepare('UPDATE reel_accounts SET fetched_at = ? WHERE id = ?').run(this.now(), id);
+  }
+
+  /** This account saved these reels (shortcodes not in the library are passed over). */
+  addSaves(accountId: string, shortcodes: string[]): void {
+    const add = this.sqlite.prepare(
+      'INSERT OR IGNORE INTO reel_saves (reel_id, account_id) SELECT id, ? FROM reels WHERE shortcode = ?',
+    );
+    this.sqlite.transaction(() => shortcodes.forEach((c) => add.run(accountId, c)))();
+  }
+
+  /** Whether this account has already saved every one of these (none given: no). */
+  allSavedBy(accountId: string, shortcodes: string[]): boolean {
+    if (shortcodes.length === 0) return false;
+    const has = this.sqlite.prepare(
+      'SELECT 1 FROM reel_saves s JOIN reels r ON r.id = s.reel_id WHERE s.account_id = ? AND r.shortcode = ?',
+    );
+    return shortcodes.every((c) => has.get(accountId, c) !== undefined);
+  }
+
+  /** Adds Instagram collection names to reels already here. */
+  addCollections(collections: Map<string, string[]>): void {
+    const find = this.sqlite.prepare('SELECT id, collections FROM reels WHERE shortcode = ?');
+    const set = this.sqlite.prepare('UPDATE reels SET collections = ? WHERE id = ?');
+    this.sqlite.transaction(() => {
+      for (const [code, names] of collections) {
+        const row = find.get(code) as { id: string; collections: string } | undefined;
+        if (!row) continue;
+        set.run(JSON.stringify([...new Set([...(JSON.parse(row.collections) as string[]), ...names])]), row.id);
+      }
+    })();
   }
 
   /**

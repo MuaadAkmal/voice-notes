@@ -177,6 +177,22 @@ export const MIGRATIONS: string[] = [
      category_id TEXT NOT NULL,
      updated_at  INTEGER NOT NULL
    );`,
+  // Instagram accounts signed in on this PC, and which of them saved each reel: see
+  // docs/superpowers/specs/2026-11-22-reels-instagram-accounts-design.md.
+  `CREATE TABLE reel_accounts (
+     id          TEXT PRIMARY KEY,
+     ig_user_id  TEXT NOT NULL UNIQUE,
+     username    TEXT NOT NULL,
+     partition   TEXT NOT NULL,
+     added_at    INTEGER NOT NULL,
+     fetched_at  INTEGER
+   );
+   CREATE TABLE reel_saves (
+     reel_id    TEXT NOT NULL,
+     account_id TEXT NOT NULL,
+     PRIMARY KEY (reel_id, account_id)
+   );
+   CREATE INDEX reel_saves_account ON reel_saves (account_id);`,
 ];
 
 export function migrate(db: Database.Database): void {

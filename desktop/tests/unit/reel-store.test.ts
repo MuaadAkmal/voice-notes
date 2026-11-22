@@ -182,3 +182,53 @@ it('re-import gives failed thumbnails another go', () => {
   store.reels.setThumb(id, { retry: true });
   expect(byCode('A').thumb).toBe('pending');
 });
+
+// Instagram accounts (migration 15).
+it('adds Instagram accounts; the same Instagram user signing in again swaps its session', () => {
+  const { account: a, replacedPartition } = store.reels.addAccount('111', 'alice', 'p1');
+  expect(replacedPartition).toBeNull();
+  expect(store.reels.accounts()).toEqual([{ id: a.id, username: 'alice', fetchedAt: null }]);
+  expect(store.reels.partitionOf(a.id)).toBe('p1');
+  clock = 2000;
+  const again = store.reels.addAccount('111', 'alice_new', 'p2');
+  expect(again.account.id).toBe(a.id);
+  expect(again.replacedPartition).toBe('p1');
+  expect(store.reels.partitionOf(a.id)).toBe('p2');
+  expect(store.reels.accounts()).toEqual([{ id: a.id, username: 'alice_new', fetchedAt: null }]);
+  store.reels.addAccount('222', 'bob', 'p3');
+  expect(store.reels.accounts().map((x) => x.username)).toEqual(['alice_new', 'bob']);
+});
+
+it('records which accounts saved a reel, once each', () => {
+  const a = store.reels.addAccount('111', 'alice', 'p1').account;
+  const b = store.reels.addAccount('222', 'bob', 'p2').account;
+  store.reels.import([parsed('A'), parsed('B')], none, false);
+  store.reels.addSaves(a.id, ['A', 'B']);
+  store.reels.addSaves(a.id, ['A']);
+  store.reels.addSaves(b.id, ['A', 'NOT_HERE']);
+  expect(byCode('A').accounts.sort()).toEqual([a.id, b.id].sort());
+  expect(byCode('B').accounts).toEqual([a.id]);
+  expect(store.reels.allSavedBy(a.id, ['A', 'B'])).toBe(true);
+  expect(store.reels.allSavedBy(b.id, ['A', 'B'])).toBe(false);
+  expect(store.reels.allSavedBy(b.id, [])).toBe(false);
+});
+
+it('signing an account out forgets its saves and keeps the reels', () => {
+  const a = store.reels.addAccount('111', 'alice', 'p1').account;
+  store.reels.import([parsed('A')], none, false);
+  store.reels.addSaves(a.id, ['A']);
+  expect(store.reels.removeAccount(a.id)).toBe('p1');
+  expect(store.reels.accounts()).toEqual([]);
+  expect(byCode('A').accounts).toEqual([]);
+  expect(store.reels.removeAccount(a.id)).toBeUndefined();
+});
+
+it('marks a finished fetch and merges collection names', () => {
+  const a = store.reels.addAccount('111', 'alice', 'p1').account;
+  clock = 5000;
+  store.reels.markFetched(a.id);
+  expect(store.reels.accounts()[0].fetchedAt).toBe(5000);
+  store.reels.import([parsed('A')], new Map([['A', ['Gym']]]), false);
+  store.reels.addCollections(new Map([['A', ['Gym', 'Legs']], ['GONE', ['X']]]));
+  expect(byCode('A').collections).toEqual(['Gym', 'Legs']);
+});

@@ -174,7 +174,10 @@ export type Reel = {
   sortedBy: 'auto' | 'manual';
   thumb: 'pending' | 'ready' | 'failed' | 'gone';
   media: 'video' | 'image' | 'unknown';
+  accounts: string[]; // ids of the signed-in Instagram accounts that saved it; [] for export-only reels
 };
+/** An Instagram account signed in to the Reels tab; `fetchedAt` is when its saved reels were last fetched in full. */
+export type ReelAccount = { id: string; username: string; fetchedAt: number | null };
 export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number; collections: string[] };
 /** A reel's video file, read from its public embed page: `none` when Instagram only offers it on Instagram (licensed music). */
 export type ReelVideo =
