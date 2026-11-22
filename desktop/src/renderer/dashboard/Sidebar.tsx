@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, AudioLines, CalendarDays, Clapperboard, FilePlus, FileText, House, Mic, Plug, Timer, Volume2 } from 'lucide-react';
+import { AlarmClock, AudioLines, CalendarDays, Clapperboard, Dumbbell, FilePlus, FileText, House, Mic, Plug, Timer, Volume2 } from 'lucide-react';
 import type { Folder, Page } from '../../shared/channels';
 import { buildTree, type FolderNode, isDescendant } from '../../shared/folders';
 import { canAdd, isPinned } from '../../shared/home-widgets';
@@ -427,6 +427,12 @@ export function Sidebar({ view, onSelect, folders, pages, counts, onNewPage, onO
           active={view.kind === 'pomodoro'}
           onClick={() => onSelect({ kind: 'pomodoro' })}
           icon={<Timer className="h-4 w-4 shrink-0" strokeWidth={1.8} />}
+        />
+        <NavItem
+          label="Fitness"
+          active={view.kind === 'fitness'}
+          onClick={() => onSelect({ kind: 'fitness' })}
+          icon={<Dumbbell className="h-4 w-4 shrink-0" strokeWidth={1.8} />}
         />
         <NavItem
           label="Reels"

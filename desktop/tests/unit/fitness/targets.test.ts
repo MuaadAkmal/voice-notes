@@ -38,9 +38,10 @@ it('guesses the meal from the time of day', () => {
 
 it('a new measurement rescales every number, to one decimal', () => {
   const roti = { name: 'roti', quantity: '2 rotis ≈ 80 g', grams: 80, kcal: 240, protein: 8, carbs: 40, fat: 4 };
-  expect(scaleItem(roti, 120)).toEqual({ ...roti, grams: 120, kcal: 360, protein: 12, carbs: 60, fat: 6 });
+  expect(scaleItem(roti, 120)).toEqual({ ...roti, quantity: '2 rotis ≈ 120 g', grams: 120, kcal: 360, protein: 12, carbs: 60, fat: 6 });
   const chai = { name: 'chai', quantity: '1 cup', ml: 150, kcal: 90, protein: 3, carbs: 12, fat: 3 };
-  expect(scaleItem(chai, 100)).toEqual({ ...chai, ml: 100, kcal: 60, protein: 2, carbs: 8, fat: 2 });
+  expect(scaleItem(chai, 100)).toEqual({ ...chai, ml: 100, kcal: 60, protein: 2, carbs: 8, fat: 2 }); // no measurement in the words: left as is
+  expect(scaleItem({ ...chai, quantity: '1 cup ≈ 150 ml' }, 200).quantity).toBe('1 cup ≈ 200 ml');
   expect(scaleItem({ ...roti, kcal: 233 }, 81).kcal).toBe(235.9);
 });
 

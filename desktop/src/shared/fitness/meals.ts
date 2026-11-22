@@ -19,8 +19,11 @@ export function scaleItem(item: FoodItem, amount: number): FoodItem {
   const before = item.grams ?? item.ml;
   if (!before || amount <= 0) return item;
   const k = amount / before;
+  const unit = item.grams !== undefined ? 'g' : 'ml';
   return {
     ...item,
+    // "2 rotis ≈ 80 g" says the new measurement too.
+    quantity: item.quantity.replace(new RegExp(`≈\\s*[\\d.]+\\s*${unit}\\b`), `≈ ${amount} ${unit}`),
     ...(item.grams !== undefined ? { grams: amount } : { ml: amount }),
     kcal: round1(item.kcal * k),
     protein: round1(item.protein * k),

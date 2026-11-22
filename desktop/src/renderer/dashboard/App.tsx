@@ -9,6 +9,7 @@ import { NotesPage } from './NotesPage';
 import { PageView } from './PageView';
 import { PomodoroPage } from './PomodoroPage';
 import { ReelsPage } from './reels/ReelsPage';
+import { FitnessPage } from './fitness/FitnessPage';
 import { CalendarPage } from './CalendarPage';
 import { RemindersPage } from './RemindersPage';
 import { ConnectorsPage } from './ConnectorsPage';
@@ -27,6 +28,7 @@ export type View =
   | { kind: 'dictation' }
   | { kind: 'pomodoro' }
   | { kind: 'reels' }
+  | { kind: 'fitness' }
   | { kind: 'voice' }
   | { kind: 'inbox' }
   | { kind: 'all' }
@@ -57,7 +59,7 @@ export function App() {
   const [folders, setFolders] = useState<Folder[]>([]);
   // Where Back from a page goes, and the page just created (its title starts selected).
   const [backTo, setBackTo] = useState<
-    Exclude<View, { kind: 'page' } | { kind: 'settings' } | { kind: 'transcription' } | { kind: 'dictation' } | { kind: 'pomodoro' } | { kind: 'reels' } | { kind: 'voice' } | { kind: 'account' } | { kind: 'connectors' } | { kind: 'calendar' } | { kind: 'reminders' }>
+    Exclude<View, { kind: 'page' } | { kind: 'settings' } | { kind: 'transcription' } | { kind: 'dictation' } | { kind: 'pomodoro' } | { kind: 'reels' } | { kind: 'fitness' } | { kind: 'voice' } | { kind: 'account' } | { kind: 'connectors' } | { kind: 'calendar' } | { kind: 'reminders' }>
   >({ kind: 'inbox' });
   const [freshPageId, setFreshPageId] = useState<string | null>(null);
 
@@ -81,6 +83,7 @@ export function App() {
     navigate({ kind: 'reels' });
   };
   useEffect(() => api.onOpenReelsUnwatched(watchReels), []);
+  useEffect(() => api.onOpenFitness(() => navigate({ kind: 'fitness' })), []);
 
   useEffect(() => {
     loadNotes();
@@ -103,7 +106,7 @@ export function App() {
   }, [folders, pages, view]);
 
   const openPage = (id: string, fresh = false) => {
-    if (view.kind !== 'page' && view.kind !== 'settings' && view.kind !== 'transcription' && view.kind !== 'dictation' && view.kind !== 'pomodoro' && view.kind !== 'reels' && view.kind !== 'voice' && view.kind !== 'account' && view.kind !== 'connectors' && view.kind !== 'calendar' && view.kind !== 'reminders')
+    if (view.kind !== 'page' && view.kind !== 'settings' && view.kind !== 'transcription' && view.kind !== 'dictation' && view.kind !== 'pomodoro' && view.kind !== 'reels' && view.kind !== 'fitness' && view.kind !== 'voice' && view.kind !== 'account' && view.kind !== 'connectors' && view.kind !== 'calendar' && view.kind !== 'reminders')
       setBackTo(view);
     setFreshPageId(fresh ? id : null);
     setView({ kind: 'page', id });
@@ -161,6 +164,8 @@ export function App() {
               <DictationPage />
             ) : view.kind === 'pomodoro' ? (
               <PomodoroPage />
+            ) : view.kind === 'fitness' ? (
+              <FitnessPage />
             ) : view.kind === 'reels' ? (
               <ReelsPage onOpenPage={openPage} showUnwatched={reelsUnwatched} />
             ) : view.kind === 'voice' ? (
