@@ -92,6 +92,8 @@ export function ReelsPage({ onOpenPage, showUnwatched = 0 }: { onOpenPage: (id: 
   const [anchor, setAnchor] = useState<string | null>(null);
   // Reels just removed or being unsaved: off the screen before main's answer.
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  // Pages made from reels this visit: the player offers Open page for them (its own dialog would cover a toast).
+  const [madePages, setMadePages] = useState<Record<string, string>>({});
   // Reels being transcribed (or made into a page) right now.
   const [working, setWorking] = useState<Set<string>>(new Set());
   const work = (ids: string[], on: boolean) =>
@@ -250,6 +252,7 @@ export function ReelsPage({ onOpenPage, showUnwatched = 0 }: { onOpenPage: (id: 
     work([r.id], true);
     try {
       const { pageId, error } = await api.reelsMakePage(r.id);
+      setMadePages((m) => ({ ...m, [r.id]: pageId }));
       toast(error ? `Made a page without a transcript: ${error}` : 'Made a page in Reels', {
         label: 'Open',
         onClick: () => {
@@ -445,6 +448,11 @@ export function ReelsPage({ onOpenPage, showUnwatched = 0 }: { onOpenPage: (id: 
         onUnsave={(r) => unsave([r.id])}
         onTranscribe={(r) => transcribe([r.id])}
         onMakePage={makePage}
+        madePages={madePages}
+        onOpenPage={(pageId) => {
+          setPlaying(null);
+          onOpenPage(pageId);
+        }}
         onWatched={(r) => void api.reelsSetWatched([r.id], true).catch(() => undefined)}
         working={working}
         onClose={() => setPlaying(null)}

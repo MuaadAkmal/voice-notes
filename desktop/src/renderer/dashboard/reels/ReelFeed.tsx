@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, BookmarkX, ChevronDown, ChevronUp, ExternalLink, FilePlus, Loader2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, BookmarkX, ChevronDown, ChevronUp, ExternalLink, FilePlus, FileText, Loader2, Play, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -32,6 +32,9 @@ type Props = {
   /** On demand only: the transcript shows in the side panel once it's back. */
   onTranscribe: (r: Reel) => void;
   onMakePage: (r: Reel) => void;
+  /** Pages made from reels (reel id → page id): Make a page turns into Open page. */
+  madePages: Record<string, string>;
+  onOpenPage: (pageId: string) => void;
   /** The reel stayed on screen a few seconds (only asked for reels not watched yet). */
   onWatched: (r: Reel) => void;
   /** Reels being transcribed or made into a page right now. */
@@ -63,7 +66,7 @@ const readStoredSpeed = () => {
  * starts the next (passing over ones deleted from Instagram); licensed-music reels play on Instagram's own page.
  * It keeps playing behind other windows.
  */
-export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onTranscribe, onMakePage, onWatched, working, onClose, accounts, onSignIn }: Props) {
+export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onTranscribe, onMakePage, madePages, onOpenPage, onWatched, working, onClose, accounts, onSignIn }: Props) {
   const open = activeId !== null;
   const at = Math.max(0, reels.findIndex((r) => r.id === activeId));
   const reel = open ? reels[at] : undefined;
@@ -335,15 +338,26 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                     Transcribe
                   </Button>
                 )}
-                <Button
-                  variant="outline"
-                  className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
-                  disabled={working.has(reel.id)}
-                  onClick={() => onMakePage(reel)}
-                >
-                  <FilePlus className="h-4 w-4" />
-                  Make a page
-                </Button>
+                {madePages[reel.id] ? (
+                  <Button
+                    variant="outline"
+                    className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                    onClick={() => onOpenPage(madePages[reel.id])}
+                  >
+                    <FileText className="h-4 w-4" />
+                    Open page
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                    disabled={working.has(reel.id)}
+                    onClick={() => onMakePage(reel)}
+                  >
+                    <FilePlus className="h-4 w-4" />
+                    Make a page
+                  </Button>
+                )}
                 {reel.accounts.length > 0 && (
                   <Button variant="outline" className="border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => onUnsave(reel)}>
                     <BookmarkX className="h-4 w-4" />

@@ -251,7 +251,8 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
   await d.keyboard.press('Escape');
   await d.getByRole('button', { name: /^@by_shared1/ }).click({ button: 'right' });
   await d.getByRole('menuitem', { name: 'Unsave on Instagram' }).click();
-  await expect(d.getByText('Unsaved 1 reel on Instagram')).toBeVisible();
+  // The unsave from the player may still have its toast up: the newest one.
+  await expect(d.getByText('Unsaved 1 reel on Instagram').last()).toBeVisible();
   await expect.poll(unsaved).toEqual(['bob BOB0001', 'bob SHARED1']);
   await expect(d.getByTestId('reel-tile')).toHaveCount(2);
 });
@@ -299,7 +300,8 @@ test('a reel is transcribed only when asked, its words are searchable, and Make 
     // Make a page: in a Reels folder, titled from the caption, with the transcript; Open goes to it.
     await player.getByRole('button', { name: 'Make a page' }).click();
     await expect(d.getByText('Made a page in Reels')).toBeVisible();
-    await d.getByRole('button', { name: 'Open', exact: true }).click();
+    // The player covers the toast, so it offers Open page itself.
+    await player.getByRole('button', { name: 'Open page' }).click();
     await expect(player).toHaveCount(0);
     await expect(d.getByLabel('Title')).toHaveValue('Leg day finisher');
     await expect(d.locator('.cm-content')).toContainText('boil the pasta for nine minutes');
@@ -332,7 +334,8 @@ test('a reel on screen a few seconds counts as watched; Not watched hides it; th
 
   await d.getByRole('button', { name: /^@coach_a/ }).click();
   await expect(d.getByTestId('reel-player')).toContainText('Leg day finisher');
-  await expect(d.getByRole('button', { name: /^@coach_a/ })).toHaveAttribute('data-watched', 'true', { timeout: 8000 });
+  // The grid is behind the player's modal (hidden from role queries): the tile by its attributes.
+  await expect(d.locator('[data-testid="reel-tile"][aria-label^="@coach_a"]')).toHaveAttribute('data-watched', 'true', { timeout: 8000 });
   await d.keyboard.press('Escape');
 
   await d.getByRole('button', { name: 'Not watched' }).click();
