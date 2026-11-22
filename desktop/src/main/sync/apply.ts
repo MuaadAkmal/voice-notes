@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { imageRefs } from '../../shared/page-images';
+import type { FitnessProfile, MealRow, WaterRow, WeightRow } from '../../shared/fitness/food';
 import { applyOp, type FolderRow, type NoteRow, type PageRow, type RowOp } from '../../shared/sync-ops';
 import type { NoteStore } from '../store/note-store';
 import type { PullResponse, ServerRow } from './engine';
@@ -8,7 +9,7 @@ import type { PullResponse, ServerRow } from './engine';
 type Prefs = PullResponse['prefs'];
 
 /** Which parts of the dashboard a pull touched. */
-export type PullChanges = { notes: boolean; pages: boolean; folders: boolean; prefs: boolean };
+export type PullChanges = { notes: boolean; pages: boolean; folders: boolean; prefs: boolean; fitness: boolean };
 
 const UPSERT = {
   note: `INSERT INTO notes (id, title, file_path, duration_ms, size_bytes, mime_type, status, created_at, updated_at,
@@ -30,8 +31,26 @@ const UPSERT = {
            VALUES (@id, @name, @parentId, @createdAt, @updatedAt, @version, NULL)
            ON CONFLICT(id) DO UPDATE SET name = excluded.name, parent_id = excluded.parent_id, created_at = excluded.created_at,
              updated_at = excluded.updated_at, version = excluded.version, deleted_at = NULL`,
+  meal: `INSERT INTO fitness_meals (id, at, kind, text, status, tries, items, updated_at, version, deleted_at)
+         VALUES (@id, @at, @kind, @text, @status, @tries, @items, @updatedAt, @version, NULL)
+         ON CONFLICT(id) DO UPDATE SET at = excluded.at, kind = excluded.kind, text = excluded.text, status = excluded.status,
+           tries = excluded.tries, items = excluded.items, updated_at = excluded.updated_at, version = excluded.version, deleted_at = NULL`,
+  water: `INSERT INTO fitness_water (id, at, ml, updated_at, version, deleted_at) VALUES (@id, @at, @ml, @updatedAt, @version, NULL)
+          ON CONFLICT(id) DO UPDATE SET at = excluded.at, ml = excluded.ml, updated_at = excluded.updated_at, version = excluded.version, deleted_at = NULL`,
+  weight: `INSERT INTO fitness_weights (id, at, kg, updated_at, version, deleted_at) VALUES (@id, @at, @kg, @updatedAt, @version, NULL)
+           ON CONFLICT(id) DO UPDATE SET at = excluded.at, kg = excluded.kg, updated_at = excluded.updated_at, version = excluded.version, deleted_at = NULL`,
+  fitness: `INSERT INTO fitness_profile (id, data, updated_at, version, deleted_at) VALUES (@id, @data, @updatedAt, @version, NULL)
+            ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, version = excluded.version, deleted_at = NULL`,
 };
-const TABLE = { note: 'notes', page: 'pages', folder: 'folders' } as const;
+const TABLE = {
+  note: 'notes',
+  page: 'pages',
+  folder: 'folders',
+  meal: 'fitness_meals',
+  water: 'fitness_water',
+  weight: 'fitness_weights',
+  fitness: 'fitness_profile',
+} as const;
 
 /**
  * Writes what the server sent, in one transaction, without queueing anything back. Changes this PC
@@ -50,13 +69,14 @@ export function applyPull(store: NoteStore, res: PullResponse, onPrefs: (prefs: 
     pages: res.rows.some((r) => r.entity === 'page'),
     folders: res.rows.some((r) => r.entity === 'folder'),
     prefs: res.prefs.length > 0,
+    fitness: res.rows.some((r) => r.entity === 'meal' || r.entity === 'water' || r.entity === 'weight' || r.entity === 'fitness'),
   };
 
   sqlite.transaction(() => {
     for (const row of res.rows) {
       // A kind this PC doesn't store is passed over (the server only sends the kinds a pull names).
       if (!(row.entity in TABLE)) continue;
-      const table = TABLE[row.entity as keyof typeof TABLE];
+      const table = TABLE[row.entity];
       if (row.deleted) {
         const local = sqlite.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.id) as Record<string, unknown> | undefined;
         if (local && local.deleted_at == null) {
@@ -116,6 +136,16 @@ function write(sqlite: ReturnType<NoteStore['syncAccess']>['sqlite'], row: Serve
   } else if (row.entity === 'page') {
     const p = data as PageRow;
     sqlite.prepare(UPSERT.page).run({ ...p, starred: p.starred ? 1 : 0, version });
+  } else if (row.entity === 'meal') {
+    const m = data as MealRow;
+    sqlite.prepare(UPSERT.meal).run({ ...m, items: JSON.stringify(m.items ?? []), version });
+  } else if (row.entity === 'water') {
+    sqlite.prepare(UPSERT.water).run({ ...(data as WaterRow), version });
+  } else if (row.entity === 'weight') {
+    sqlite.prepare(UPSERT.weight).run({ ...(data as WeightRow), version });
+  } else if (row.entity === 'fitness') {
+    const p = data as FitnessProfile;
+    sqlite.prepare(UPSERT.fitness).run({ id: row.id, data: JSON.stringify(p), updatedAt: p.updatedAt, version });
   } else {
     const f = data as FolderRow;
     sqlite.prepare(UPSERT.folder).run({ ...f, version });

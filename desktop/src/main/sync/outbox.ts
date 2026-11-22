@@ -1,14 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { SyncOp } from '../../shared/sync-ops';
+import type { Entity } from '../../shared/sync/protocol';
 import type { SyncState } from './state';
 
 export type OutboxEntry = { seq: number; mutationId: string; entityId: string; op: SyncOp; baseVersion: number; inFlight: boolean };
-export type Entity = 'note' | 'page' | 'folder';
+export type { Entity };
 
 type Raw = { seq: number; mutation_id: string; op: string; entity_id: string; payload: string; base_version: number; in_flight: number };
 
-const TABLES: Record<Entity, string> = { note: 'notes', page: 'pages', folder: 'folders' };
+const TABLES: Record<Entity, string> = {
+  note: 'notes',
+  page: 'pages',
+  folder: 'folders',
+  meal: 'fitness_meals',
+  water: 'fitness_water',
+  weight: 'fitness_weights',
+  fitness: 'fitness_profile',
+};
 const entityOf = (op: SyncOp): Entity | null => (op.op === 'prefs.set' ? null : (op.op.split('.')[0] as Entity));
 const entityIdOf = (op: SyncOp): string => (op.op === 'prefs.set' ? op.key : op.id);
 const isCreate = (op: SyncOp) => op.op.endsWith('.create');
@@ -153,10 +162,12 @@ function merge(prev: SyncOp, next: SyncOp): SyncOp | null {
   switch (next.op) {
     case 'page.setBody':
     case 'prefs.set':
+    case 'fitness.set':
       return next; // the latest text or value is all the server needs; base_version stays the first one's
     case 'note.update':
     case 'page.update':
     case 'folder.update':
+    case 'meal.update':
       return { ...next, fields: { ...(prev as typeof next).fields, ...next.fields } } as SyncOp;
     default:
       return null;

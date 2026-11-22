@@ -13,6 +13,7 @@ import { PageStore } from './page-store';
 import { DictationStore } from './dictation-store';
 import { PomodoroStore } from './pomodoro-store';
 import { ReminderStore } from './reminder-store';
+import { FitnessStore } from './fitness-store';
 import { ReelStore } from './reel-store';
 import { FileOutbox } from '../sync/file-outbox';
 import { Outbox } from '../sync/outbox';
@@ -50,6 +51,7 @@ export class NoteStore {
   readonly pomodoro: PomodoroStore;
   readonly reminders: ReminderStore;
   readonly reels: ReelStore;
+  readonly fitness: FitnessStore;
   /** Every change is also queued here (while sync is on) for the other PCs. */
   readonly sync: { state: SyncState; outbox: Outbox; files: FileOutbox };
 
@@ -70,6 +72,7 @@ export class NoteStore {
     this.pomodoro = new PomodoroStore(db, now);
     this.reminders = new ReminderStore(db, now);
     this.reels = new ReelStore(sqlite, now, rootDir);
+    this.fitness = new FitnessStore(sqlite, now, this.sync.outbox);
   }
 
   static open(rootDir: string, now: () => number = Date.now, hostname: () => string = os.hostname): NoteStore {
@@ -326,7 +329,7 @@ export class NoteStore {
   /** Drops tombstones older than 30 days whose delete is no longer waiting in the outbox. */
   purgeTombstones(now: number): number {
     let removed = 0;
-    for (const table of ['notes', 'pages', 'folders']) {
+    for (const table of ['notes', 'pages', 'folders', 'fitness_meals', 'fitness_water', 'fitness_weights']) {
       removed += this.sqlite
         .prepare(
           `DELETE FROM ${table} WHERE deleted_at IS NOT NULL AND deleted_at < ? AND id NOT IN (SELECT entity_id FROM outbox)`,

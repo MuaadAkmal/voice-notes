@@ -4,7 +4,8 @@ import { imageRefs } from '../../shared/page-images';
 import { MAX_HOME_WIDGETS } from '../../shared/home-widgets';
 import { type FolderRow, SYNCED_KEYS, type SyncedKey } from '../../shared/sync-ops';
 import { type NoteStore, toRow } from '../store/note-store';
-import { MAX_REQUEST_BYTES, type PullResponse, type SyncServer } from '../../shared/sync/protocol';
+import { type FitnessProfile, type MealRow, PROFILE_ID } from '../../shared/fitness/food';
+import { ALL_ENTITIES, MAX_REQUEST_BYTES, type PullResponse, type SyncServer } from '../../shared/sync/protocol';
 import { applyPull, type PullChanges } from './apply';
 
 export type { PullResponse, PushRequest, PushResponse, ServerRow, SyncServer } from '../../shared/sync/protocol';
@@ -52,6 +53,7 @@ export class SyncEngine {
         outbox.record({ op: 'page.create', id: page.id, row: page }, 0);
       const notes = this.store.list().filter((n) => fresh('note', n.id));
       for (const note of notes) outbox.record({ op: 'note.create', id: note.id, row: toRow(note) }, 0);
+      queueFreshFitness(sqlite, outbox);
       // Their files too: audio that is here, and images the never-synced pages show.
       const { files } = this.store.sync;
       for (const note of notes) if (note.status === 'ok') files.record('audio', `${note.id}.webm`);
@@ -123,15 +125,19 @@ export class SyncEngine {
 
   private async pull(seen?: Set<SyncedKey>): Promise<void> {
     const { state } = this.store.sync;
+    // Pulling while too old for fitness moved the cursor past its rows: from the start once (applying is idempotent).
+    const catchUp = !state.fitnessPulled();
+    if (catchUp) state.setCursor(0);
     let res: PullResponse;
     do {
-      res = await this.server.pull({ clientId: state.deviceId(), cursor: state.cursor() });
+      res = await this.server.pull({ clientId: state.deviceId(), cursor: state.cursor(), entities: [...ALL_ENTITIES] });
       const changed = applyPull(this.store, res, (prefs) => {
         for (const p of prefs) seen?.add(p.key);
         this.settings.applyRemote(prefs);
       });
       for (const k of Object.keys(changed) as (keyof PullChanges)[]) this.changes[k] ||= changed[k];
     } while (res.hasMore);
+    if (catchUp) state.setFitnessPulled();
   }
 
   /**
@@ -178,5 +184,18 @@ function parentsFirst(folders: FolderRow[]): FolderRow[] {
 }
 
 function noChanges(): PullChanges {
-  return { notes: false, pages: false, folders: false, prefs: false };
+  return { notes: false, pages: false, folders: false, prefs: false, fitness: false };
+}
+
+/** Fitness rows no account has seen (version 0), for a PC turning sync on. */
+function queueFreshFitness(sqlite: ReturnType<NoteStore['syncAccess']>['sqlite'], outbox: NoteStore['sync']['outbox']): void {
+  type Meal = { id: string; at: number; kind: MealRow['kind']; text: string; status: MealRow['status']; tries: number; items: string; updated_at: number };
+  for (const r of sqlite.prepare('SELECT * FROM fitness_meals WHERE version = 0 AND deleted_at IS NULL').all() as Meal[])
+    outbox.record({ op: 'meal.create', id: r.id, row: { id: r.id, at: r.at, kind: r.kind, text: r.text, status: r.status, tries: r.tries, items: JSON.parse(r.items), updatedAt: r.updated_at } }, 0);
+  for (const r of sqlite.prepare('SELECT id, at, ml, updated_at FROM fitness_water WHERE version = 0 AND deleted_at IS NULL').all() as { id: string; at: number; ml: number; updated_at: number }[])
+    outbox.record({ op: 'water.create', id: r.id, row: { id: r.id, at: r.at, ml: r.ml, updatedAt: r.updated_at } }, 0);
+  for (const r of sqlite.prepare('SELECT id, at, kg, updated_at FROM fitness_weights WHERE version = 0 AND deleted_at IS NULL').all() as { id: string; at: number; kg: number; updated_at: number }[])
+    outbox.record({ op: 'weight.create', id: r.id, row: { id: r.id, at: r.at, kg: r.kg, updatedAt: r.updated_at } }, 0);
+  const profile = sqlite.prepare("SELECT data FROM fitness_profile WHERE version = 0 AND deleted_at IS NULL AND id = 'profile'").get() as { data: string } | undefined;
+  if (profile) outbox.record({ op: 'fitness.set', id: PROFILE_ID, row: JSON.parse(profile.data) as FitnessProfile }, 0);
 }

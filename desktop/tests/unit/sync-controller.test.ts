@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from '../../src/main/settings';
 import { SyncController, type SyncView } from '../../src/main/sync/controller';
 import { AuthExpired, NotSignedIn, Offline, Rejected } from '../../src/main/sync/http-server';
 
-const NONE = { notes: false, pages: false, folders: false, prefs: false };
+const NONE = { notes: false, pages: false, folders: false, prefs: false, fitness: false };
 
 class FakeState {
   account: string | null = null;

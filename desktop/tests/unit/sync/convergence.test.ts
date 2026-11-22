@@ -50,6 +50,9 @@ const snapshot = (p: PC) => ({
   notes: p.store.list().map(toRow).sort((x, y) => x.id.localeCompare(y.id)),
   pages: p.store.pages.list().sort((x, y) => x.id.localeCompare(y.id)),
   folders: p.store.folders.list().sort((x, y) => x.id.localeCompare(y.id)),
+  meals: p.store.fitness.meals('2026-11-22').map(({ updatedAt: _u, ...m }) => m),
+  water: p.store.fitness.water('2026-11-22').map((w) => [w.id, w.ml]),
+  profile: p.store.fitness.profile(),
   prefs: Object.fromEntries(SYNCED_KEYS.map((k) => [k, p.settings()[k]])),
 });
 
@@ -258,4 +261,41 @@ it('a first sync from settings that lack a synced key queues no setting without 
   expect(sent.length).toBeGreaterThan(0);
   expect(sent.every((op) => 'value' in op && op.value !== undefined)).toBe(true);
   expect(a.store.sync.outbox.pending()).toEqual([]);
+});
+
+const NOON = new Date(2026, 10, 22, 12).getTime();
+const PROFILE = { sex: 'female' as const, birthYear: 1998, heightCm: 162, activity: 1 as const, goal: 'lose' as const, targetKg: 58, paceKgPerWeek: 0.5, glassMl: 250, targets: {} };
+
+both('meals, water and the profile from each PC end up on both', async (a, b) => {
+  const meal = a.store.fitness.addMeal({ at: NOON, kind: 'lunch', text: '2 rotis', status: 'pending', tries: 0, items: [] });
+  b.store.fitness.addWater(250, NOON + 1000);
+  a.store.fitness.setProfile(PROFILE);
+  await converge([a, b]);
+  b.store.fitness.updateMeal(meal.id, { kind: 'dinner' });
+  a.store.fitness.addWater(500, NOON + 2000);
+  await converge([a, b]);
+  expect(b.store.fitness.meals('2026-11-22').map((m) => m.kind)).toEqual(['dinner']);
+  expect(a.store.fitness.water('2026-11-22').map((w) => w.ml).sort()).toEqual([250, 500]);
+  expect(b.store.fitness.profile()).toMatchObject(PROFILE);
+});
+
+it('a PC that pulled while it was too old for fitness pulls from the start once, then from its cursor', async () => {
+  const { server, a, b } = pair();
+  enable(a);
+  enable(b);
+  a.store.fitness.addMeal({ at: NOON, kind: 'lunch', text: 'dal', status: 'pending', tries: 0, items: [] });
+  a.store.pages.create(null);
+  await a.engine.sync();
+  // B as an older app: pulled everything it could store, so its cursor is past the meal.
+  const old = await server.pull({ clientId: 'B', cursor: 0 });
+  b.store.sync.state.setCursor(old.cursor);
+  const cursors: (number | undefined)[] = [];
+  const pull = server.pull.bind(server);
+  server.pull = (req) => (cursors.push(req.cursor), expect(req.entities).toEqual(expect.arrayContaining(['meal', 'fitness'])), pull(req));
+  await b.engine.sync();
+  expect(b.store.fitness.meals('2026-11-22').map((m) => m.text)).toEqual(['dal']);
+  expect(b.store.pages.list()).toHaveLength(a.store.pages.list().length); // nothing doubled
+  await b.engine.sync();
+  expect(cursors[0]).toBe(0);
+  expect(cursors[cursors.length - 1]).toBe(old.cursor);
 });

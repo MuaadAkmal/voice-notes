@@ -202,6 +202,34 @@ export const MIGRATIONS: string[] = [
    UPDATE reels SET thumb = 'pending', thumb_tries = 0 WHERE thumb IN ('failed', 'gone') AND removed_at IS NULL;`,
   // When a reel was first watched in the player (NULL = not yet): the tiles' dot and the Not watched filter.
   `ALTER TABLE reels ADD COLUMN watched_at INTEGER;`,
+  // The Fitness tab, synced (rows meal, water, weight, fitness): see docs/superpowers/specs/2026-11-22-fitness-tab-design.md.
+  // No CHECKs on kind or status: a value a newer app sends must still be stored here.
+  `CREATE TABLE fitness_meals (
+     id         TEXT PRIMARY KEY,
+     at         INTEGER NOT NULL,
+     kind       TEXT NOT NULL,
+     text       TEXT NOT NULL,
+     status     TEXT NOT NULL,
+     tries      INTEGER NOT NULL DEFAULT 0,
+     items      TEXT NOT NULL DEFAULT '[]',
+     updated_at INTEGER NOT NULL,
+     version    INTEGER NOT NULL DEFAULT 0,
+     deleted_at INTEGER
+   );
+   CREATE INDEX fitness_meals_at ON fitness_meals (at);
+   CREATE TABLE fitness_water (
+     id TEXT PRIMARY KEY, at INTEGER NOT NULL, ml INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     version INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER
+   );
+   CREATE INDEX fitness_water_at ON fitness_water (at);
+   CREATE TABLE fitness_weights (
+     id TEXT PRIMARY KEY, at INTEGER NOT NULL, kg REAL NOT NULL, updated_at INTEGER NOT NULL,
+     version INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER
+   );
+   CREATE TABLE fitness_profile (
+     id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL,
+     version INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER
+   );`,
 ];
 
 export function migrate(db: Database.Database): void {

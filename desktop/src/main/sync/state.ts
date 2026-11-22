@@ -76,6 +76,15 @@ export class SyncState {
     this.set('files_queued', '1');
   }
 
+  /** This PC has pulled the fitness kinds from the start once (it may have pulled past them while it was older). */
+  fitnessPulled(): boolean {
+    return this.get('fitness_pulled') === '1';
+  }
+
+  setFitnessPulled(): void {
+    this.set('fitness_pulled', '1');
+  }
+
   enabled(): boolean {
     return this.get('enabled') === '1';
   }
