@@ -60,6 +60,7 @@ export type HomeWidget = (
   | { id: string; type: 'page'; pageId: string }
   | { id: string; type: 'calendar'; pageId?: never } // Today's calendar: no page, at most one
   | { id: string; type: 'reminders'; pageId?: never } // Upcoming reminders (this PC's): no page, at most one
+  | { id: string; type: 'reels'; pageId?: never } // Reels this week (this PC's): no page, at most one
 ) & { w?: number; h?: number; locked?: true }; // locked: the built-in Review later card, never removed
 
 export type Settings = {
@@ -105,6 +106,8 @@ export type Settings = {
   newLines: Record<string, number>; // page id → lines voice commands added since it was last opened (the "new" dot; this PC only)
   storageWarned: 'low' | 'full' | null; // the cloud storage notice last shown; cleared when usage drops under 80%
   reelsAutoSort: boolean; // imported reels go into a matching category (Standard and Pro only)
+  reelsDigest: boolean; // the Monday reels notification (and its check for new saves)
+  reelsDigestWeek: string | null; // the week (its Monday, YYYY-MM-DD) the digest was last shown for
   lastPlan: string | null; // the plan /usage last reported, so paid features work offline; null = never seen
 };
 
@@ -176,6 +179,7 @@ export type Reel = {
   media: 'video' | 'image' | 'unknown';
   accounts: string[]; // ids of the signed-in Instagram accounts that saved it; [] once they all signed out
   transcript: string | null; // what's said in it, on demand: null = not transcribed, '' = no speech
+  watchedAt: number | null; // first time it stayed on screen in the player a few seconds; null = not watched yet
 };
 /** An Instagram account signed in to the Reels tab; `fetchedAt` is when its saved reels were last fetched in full. */
 export type ReelAccount = { id: string; username: string; fetchedAt: number | null };
@@ -373,6 +377,7 @@ export const Ch = {
   ReelsUnsave: 'reels:unsave', // ids → ReelUnsaveResult
   ReelsTranscribe: 'reels:transcribe', // ids → ReelTranscribeResult (one reel at a time; on demand only)
   ReelsMakePage: 'reels:make-page', // id → ReelPageResult (transcribes first when it can)
+  ReelsSetWatched: 'reels:set-watched', // { ids, watched }
   ReelsSortOther: 'reels:sort-other', // → number moved (Standard and Pro only)
   ReelsAutoSortAllowed: 'reels:auto-sort-allowed', // → boolean
   ReelsVideo: 'reels:video', // shortcode → ReelVideo
@@ -398,6 +403,7 @@ export const Ch = {
   PomodoroChanged: 'pomodoro:changed', // Pomodoro
   RemindersChanged: 'reminders:changed',
   OpenReminders: 'reminders:open', // a notification was clicked: show the Reminders tab
+  OpenReelsUnwatched: 'reels:open-unwatched', // the digest was clicked: show Reels, Not watched on
   OnboardingGet: 'onboarding:get', // → boolean: show the first-run screen
   OnboardingChanged: 'onboarding:changed', // → boolean
   OnboardingFinish: 'onboarding:finish', // finished or skipped: the account is onboarded
