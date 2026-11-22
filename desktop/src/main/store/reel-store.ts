@@ -186,6 +186,53 @@ export class ReelStore {
     return shortcodes.every((c) => has.get(accountId, c) !== undefined);
   }
 
+  /**
+   * The user's Instagram collections as categories: each name gets a category (an existing one with that name,
+   * ignoring case, is used; one made before and deleted since isn't made again), and auto-sorted reels move to their
+   * first collection's category. Hand moves stay. This is the user's own sorting, so it isn't plan-gated.
+   */
+  applyCollections(collections: Map<string, string[]>): { created: string[]; moved: number } {
+    const created: string[] = [];
+    let moved = 0;
+    const idByName = new Map<string, string>();
+    const seen = this.sqlite.prepare('SELECT 1 FROM reel_collections_seen WHERE name = ?');
+    const markSeen = this.sqlite.prepare('INSERT OR IGNORE INTO reel_collections_seen (name) VALUES (?)');
+    const byName = this.sqlite.prepare('SELECT id FROM reel_categories WHERE lower(name) = lower(?)');
+    const moveTo = this.sqlite.prepare(
+      "UPDATE reels SET category_id = ? WHERE shortcode = ? AND sorted_by = 'auto' AND removed_at IS NULL AND category_id != ?",
+    );
+    this.sqlite.transaction(() => {
+      for (const raw of new Set([...collections.values()].flat())) {
+        const name = raw.trim().slice(0, 40).trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        const existing = byName.get(name) as { id: string } | undefined;
+        if (existing) idByName.set(raw, existing.id);
+        else if (!seen.get(key)) {
+          idByName.set(raw, this.addCategory(name, []).id);
+          created.push(name);
+        }
+        markSeen.run(key);
+      }
+      this.addCollections(collections);
+      for (const [code, names] of collections) {
+        const target = names.map((n) => idByName.get(n)).find((id) => id !== undefined);
+        if (target) moved += moveTo.run(target, code, target).changes;
+      }
+    })();
+    return { created, moved };
+  }
+
+  /** Whether every one of these reels is already recorded in this collection (none given: no). */
+  allInCollection(name: string, shortcodes: string[]): boolean {
+    if (shortcodes.length === 0) return false;
+    const get = this.sqlite.prepare('SELECT collections FROM reels WHERE shortcode = ?');
+    return shortcodes.every((c) => {
+      const row = get.get(c) as { collections: string } | undefined;
+      return !!row && (JSON.parse(row.collections) as string[]).includes(name);
+    });
+  }
+
   /** Adds Instagram collection names to reels already here. */
   addCollections(collections: Map<string, string[]>): void {
     const find = this.sqlite.prepare('SELECT id, collections FROM reels WHERE shortcode = ?');

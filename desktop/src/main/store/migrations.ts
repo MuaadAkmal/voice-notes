@@ -193,6 +193,8 @@ export const MIGRATIONS: string[] = [
      PRIMARY KEY (reel_id, account_id)
    );
    CREATE INDEX reel_saves_account ON reel_saves (account_id);`,
+  // Instagram collection names already turned into categories (lowercase), so one the user deleted isn't made again.
+  `CREATE TABLE reel_collections_seen (name TEXT PRIMARY KEY);`,
 ];
 
 export function migrate(db: Database.Database): void {

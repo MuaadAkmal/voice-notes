@@ -149,3 +149,20 @@ it('reads collections and the reels in each, best effort', async () => {
   expect(Object.fromEntries(partial)).toEqual({ A: ['Gym'], B: ['Gym'], C: ['Gym'] });
   expect((await fetchCollections(async () => { throw new Error('offline'); }, async () => {})).size).toBe(0);
 });
+
+it('a later read of a collection stops at the first page already recorded in it', async () => {
+  const responses: Record<string, IgResponse> = {
+    '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D': ok({ items: [{ collection_id: 17, collection_name: 'Gym' }], more_available: false }),
+    '/api/v1/feed/collection/17/posts/': ok(page(['NEW01'], 'n')),
+    '/api/v1/feed/collection/17/posts/?max_id=n': ok(page(['OLD01'], 'm')),
+    '/api/v1/feed/collection/17/posts/?max_id=m': ok(page(['OLD02'], null)),
+  };
+  const asked: string[] = [];
+  const map = await fetchCollections(
+    async (p) => (asked.push(p), responses[p]),
+    async () => {},
+    (name, codes) => name === 'Gym' && codes.includes('OLD01'),
+  );
+  expect(Object.fromEntries(map)).toEqual({ NEW01: ['Gym'], OLD01: ['Gym'] });
+  expect(asked).not.toContain('/api/v1/feed/collection/17/posts/?max_id=m');
+});

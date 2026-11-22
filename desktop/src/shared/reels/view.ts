@@ -45,7 +45,13 @@ const FETCH_STOPPED: Record<Exclude<ReelFetchKind, 'done'>, string> = {
 
 /** "@alice: Imported 3 new reels · …", or why it stopped (and what came in before it did). */
 export function fetchResultText(r: ReelFetchResult): string {
-  if (r.kind === 'done') return `@${r.username}: ${importSummaryText(r.summary)}`;
+  if (r.kind === 'done') {
+    const parts = [importSummaryText(r.summary)];
+    const { created, moved } = r.fromCollections;
+    if (created.length) parts.push(`${count(created.length, 'category', 'categories')} from your collections`);
+    if (moved) parts.push(created.length ? `${moved} moved into them` : `${moved} moved into your collections`);
+    return `@${r.username}: ${parts.join(' · ')}`;
+  }
   const before = r.summary.added ? ` (Imported ${count(r.summary.added, 'new reel')} first.)` : '';
   return `@${r.username}: ${FETCH_STOPPED[r.kind]}${before}`;
 }

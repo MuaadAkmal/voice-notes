@@ -7,7 +7,7 @@ import { NoteStore } from '../../../src/main/store/note-store';
 import type { IgResponse } from '../../../src/shared/reels/instagram';
 
 let store: NoteStore;
-let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; closed: number };
+let side: InstagramSide & { signIns: ({ igUserId: string; username: string } | null)[]; cleared: string[]; out: Set<string>; pages: Map<string, IgResponse[]>; other: Map<string, IgResponse>; closed: number };
 let changes: number;
 let progress: { accountId: string; found: number }[];
 let ids: number;
@@ -29,6 +29,7 @@ beforeEach(() => {
     cleared: [],
     out: new Set(),
     pages: new Map(),
+    other: new Map(),
     closed: 0,
     async signIn(partition) {
       const who = side.signIns.shift() ?? null;
@@ -44,7 +45,8 @@ beforeEach(() => {
     client(partition) {
       const queue = side.pages.get(owner.get(partition)!) ?? [];
       return {
-        get: async (p) => (p.startsWith('/api/v1/feed/saved/posts/') ? (queue.shift() ?? page([], false)) : { status: 200, json: { items: [], more_available: false } }),
+        get: async (p) =>
+          p.startsWith('/api/v1/feed/saved/posts/') ? (queue.shift() ?? page([], false)) : (side.other.get(p) ?? { status: 200, json: { items: [], more_available: false } }),
         close: () => void side.closed++,
       };
     },
@@ -102,6 +104,7 @@ it('fetches saved reels into the library, page by page, and records the account'
     found: 3,
     username: 'alice',
     summary: { added: 3, sorted: 0, toOther: 3, alreadyHere: 0, collections: [] },
+    fromCollections: { created: [], moved: 0 },
   });
   expect(store.reels.list().map((r) => [r.shortcode, r.accounts])).toEqual([
     ['AAA01', [a.id]],
@@ -163,4 +166,27 @@ it('signing out forgets the account and its session; its reels stay', async () =
   expect(side.cleared).toEqual(['persist:ig-id1']);
   expect(store.reels.list().map((r) => r.accounts)).toEqual([[]]);
   await expect(ig.fetch(a.id)).rejects.toThrow('That Instagram account is no longer signed in here');
+});
+
+it('every fetch turns the account’s collections into categories and moves their reels in', async () => {
+  const ig = make();
+  side.signIns.push({ igUserId: '111', username: 'alice' });
+  const a = (await ig.signIn())!;
+  side.other.set('/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D', {
+    status: 200,
+    json: { items: [{ collection_id: 17, collection_name: 'Recipes' }], more_available: false },
+  });
+  side.other.set('/api/v1/feed/collection/17/posts/', page(['BBB02'], false));
+  side.pages.set('alice', [page(['AAA01', 'BBB02'], false)]);
+  const first = await ig.fetch(a.id);
+  expect(first.fromCollections).toEqual({ created: ['Recipes'], moved: 1 });
+  expect(first.summary.collections).toEqual([]);
+  const recipes = store.reels.categories().find((c) => c.name === 'Recipes')!.id;
+  expect(store.reels.list().find((r) => r.shortcode === 'BBB02')!.categoryId).toBe(recipes);
+  // A later fetch reads collections again: a reel newly added to one moves too.
+  side.other.set('/api/v1/feed/collection/17/posts/', page(['AAA01', 'BBB02'], false));
+  side.pages.set('alice', [page(['AAA01', 'BBB02'], false)]);
+  const second = await ig.fetch(a.id);
+  expect(second.fromCollections).toEqual({ created: [], moved: 1 });
+  expect(store.reels.list().find((r) => r.shortcode === 'AAA01')!.categoryId).toBe(recipes);
 });

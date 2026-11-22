@@ -182,7 +182,14 @@ export type ReelAccount = { id: string; username: string; fetchedAt: number | nu
 export type ReelAccountView = ReelAccount & { partition: string; signedIn: boolean };
 /** How a fetch of saved reels ended (spec: Errors); `found` counts what it read before stopping. */
 export type ReelFetchKind = 'done' | 'signed-out' | 'checkpoint' | 'rate-limited' | 'offline' | 'error';
-export type ReelFetchResult = { kind: ReelFetchKind; found: number; summary: ImportSummary; username: string };
+export type ReelFetchResult = {
+  kind: ReelFetchKind;
+  found: number;
+  summary: ImportSummary;
+  username: string;
+  /** The account's Instagram collections: categories made from them, and reels moved into them. */
+  fromCollections: { created: string[]; moved: number };
+};
 export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number; collections: string[] };
 /** A reel's video file, read from its public embed page: `none` when Instagram only offers it on Instagram (licensed music). */
 export type ReelVideo =

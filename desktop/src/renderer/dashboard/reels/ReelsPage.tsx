@@ -135,6 +135,8 @@ export function ReelsPage() {
       if (added) {
         toast(`Signed in as @${added.username}`);
         pickAccount(added.id);
+        // Straight on to its saved reels and collections: no export needed.
+        await fetchAccounts([added.id]);
       }
     } catch (e) {
       fail(e);
@@ -148,22 +150,20 @@ export function ReelsPage() {
     });
     if (ok) await api.reelsSignOut(a.id).catch(fail);
   };
-  // One account, or each signed-in account in turn for All.
-  const fetchSaved = async () => {
-    const targets = accounts.filter((a) => a.signedIn && (picked === 'all' || a.id === picked));
-    for (const a of targets) {
-      setFetching((f) => ({ ...f, [a.id]: 0 }));
+  // One account after another (All: each signed-in one), never two at once.
+  async function fetchAccounts(ids: string[]) {
+    for (const id of ids) {
+      setFetching((f) => ({ ...f, [id]: 0 }));
       try {
-        const result = await api.reelsFetch(a.id);
-        toast(fetchResultText(result));
-        offerCollections(result.summary.collections);
+        toast(fetchResultText(await api.reelsFetch(id)));
       } catch (e) {
         fail(e);
       } finally {
-        setFetching((f) => Object.fromEntries(Object.entries(f).filter(([id]) => id !== a.id)));
+        setFetching((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== id)));
       }
     }
-  };
+  }
+  const fetchSaved = () => fetchAccounts(accounts.filter((a) => a.signedIn && (picked === 'all' || a.id === picked)).map((a) => a.id));
   const move = (ids: string[], categoryId: string) => {
     if (ids.some((id) => selected.has(id))) endSelection();
     return api.reelsMove(ids, categoryId).catch(fail);

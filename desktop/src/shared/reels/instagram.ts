@@ -103,22 +103,29 @@ export async function fetchSaved(d: FetchDeps): Promise<FetchOutcome> {
   return { kind: 'done', found };
 }
 
-/** Pages of one list until it ends, the limit, or a failure (false). */
-async function readPages(get: FetchDeps['get'], wait: FetchDeps['wait'], path: string, each: (json: Record<string, unknown>) => void) {
+/** Pages of one list until it ends, ach says stop, the limit, or a failure (false). */
+async function readPages(get: FetchDeps['get'], wait: FetchDeps['wait'], path: string, each: (json: Record<string, unknown>) => boolean | void) {
   let next: string | null = null;
   for (let n = 0; n < MAX_COLLECTION_PAGES; n++) {
     if (n > 0) await wait();
     const res = await get(withCursor(path, next));
     if (classifyFailure(res) || !isObj(res.json)) return false;
-    each(res.json);
+    const stop = each(res.json);
     next = nextCursor(res.json);
-    if (next === null) return true;
+    if (stop || next === null) return true;
   }
   return true;
 }
 
-/** shortcode → the user's collection names. Best effort: any failure keeps what was read and stops. */
-export async function fetchCollections(get: FetchDeps['get'], wait: FetchDeps['wait']): Promise<Map<string, string[]>> {
+/**
+ * shortcode → the user's collection names. Best effort: any failure keeps what was read and stops. A collection is
+ * read until a page whose reels are all recorded in it already (known).
+ */
+export async function fetchCollections(
+  get: FetchDeps['get'],
+  wait: FetchDeps['wait'],
+  known: (collection: string, shortcodes: string[]) => boolean = () => false,
+): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   const list: { id: string; name: string }[] = [];
   try {
@@ -134,11 +141,13 @@ export async function fetchCollections(get: FetchDeps['get'], wait: FetchDeps['w
     for (const c of list) {
       await wait();
       const done = await readPages(get, wait, `/api/v1/feed/collection/${c.id}/posts/`, (json) => {
-        for (const p of parseSavedPage(json, 0).posts) {
+        const posts = parseSavedPage(json, 0).posts;
+        for (const p of posts) {
           const names = out.get(p.shortcode) ?? [];
           if (!names.includes(c.name)) names.push(c.name);
           out.set(p.shortcode, names);
         }
+        return posts.length > 0 && known(c.name, posts.map((p) => p.shortcode));
       });
       if (!done) return out;
     }

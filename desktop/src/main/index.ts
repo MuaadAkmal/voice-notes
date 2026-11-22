@@ -1301,8 +1301,10 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
   const igTest = {
     /** Who the next sign-ins sign in as (null: the window was closed). */
     signIns: [] as ({ igUserId: string; username: string } | null)[],
-    /** Saved-posts pages per username, answered in order; other API paths answer an empty list. */
+    /** Saved-posts pages per username, answered in order. */
     pages: {} as Record<string, IgResponse[]>,
+    /** Other API paths per username (collections); anything else answers an empty list. */
+    other: {} as Record<string, Record<string, IgResponse>>,
     /** Partitions Instagram has signed out. */
     signedOut: new Set<string>(),
     owners: new Map<string, string>(),
@@ -1318,7 +1320,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     client: (partition) => ({
       get: async (p) => {
         const queue = igTest.pages[igTest.owners.get(partition) ?? ''] ?? [];
-        return p.startsWith('/api/v1/feed/saved/posts/') && queue.length ? queue.shift()! : { status: 200, json: { items: [], more_available: false } };
+        if (p.startsWith('/api/v1/feed/saved/posts/') && queue.length) return queue.shift()!;
+        return igTest.other[igTest.owners.get(partition) ?? '']?.[p] ?? { status: 200, json: { items: [], more_available: false } };
       },
       close: () => {},
     }),

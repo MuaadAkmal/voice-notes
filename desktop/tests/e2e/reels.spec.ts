@@ -184,6 +184,11 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
     ig.signIns.push({ igUserId: '111', username: 'alice' }, { igUserId: '222', username: 'bob' });
     ig.pages.alice = [page(['ALICE01', 'SHARED1'], true), page(['ALICE02'], false)];
     ig.pages.bob = [page(['SHARED1', 'BOB0001'], false)];
+    // Alice's Gym collection on Instagram.
+    ig.other.alice = {
+      '/api/v1/collections/list/?collection_types=%5B%22MEDIA%22%5D': { status: 200, json: { items: [{ collection_id: 17, collection_name: 'Gym' }], more_available: false } },
+      '/api/v1/feed/collection/17/posts/': page(['ALICE01', 'ALICE02'], false),
+    };
   });
   await d.getByRole('button', { name: /^Reels/ }).click();
   await d.getByRole('button', { name: 'Sign in to Instagram' }).first().click();
@@ -191,17 +196,17 @@ test('signed-in Instagram accounts fetch their saved reels; the picker shows eac
   const picker = d.getByRole('button', { name: 'Instagram account' });
   await expect(picker).toHaveText('@alice');
 
-  await d.getByRole('button', { name: 'Get saved reels' }).click();
-  await expect(d.getByText('@alice: Imported 3 new reels · 3 in Other')).toBeVisible();
+  // Signing in fetches its saved reels and makes its collections categories, no export needed.
+  await expect(d.getByText('@alice: Imported 3 new reels · 3 in Other · 1 category from your collections · 2 moved into them')).toBeVisible();
   await expect(d.getByTestId('reel-tile')).toHaveCount(3);
+  await expect(d.getByRole('tab', { name: /^Gym/ })).toContainText('2');
 
   await picker.click();
   await d.getByRole('menuitem', { name: 'Add Instagram account' }).click();
   await expect(picker).toHaveText('@bob');
-  await d.getByRole('button', { name: 'Get saved reels' }).click();
   await expect(d.getByText('@bob: Imported 1 new reel · 1 in Other · 1 already here')).toBeVisible();
   await expect(d.getByTestId('reel-tile')).toHaveCount(2);
-  await expect(d.getByTestId('reels-counts')).toHaveText('2 saved reels · 0 categories');
+  await expect(d.getByTestId('reels-counts')).toHaveText('2 saved reels · 1 category');
 
   await picker.click();
   await d.getByRole('menuitem', { name: 'All accounts' }).click();

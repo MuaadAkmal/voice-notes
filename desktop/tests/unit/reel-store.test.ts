@@ -232,3 +232,42 @@ it('marks a finished fetch and merges collection names', () => {
   store.reels.addCollections(new Map([['A', ['Gym', 'Legs']], ['GONE', ['X']]]));
   expect(byCode('A').collections).toEqual(['Gym', 'Legs']);
 });
+
+it('Instagram collections become categories and their reels move in; hand moves stay', () => {
+  store.reels.addCategory('gym', []);
+  store.reels.import([parsed('A'), parsed('B'), parsed('C'), parsed('D')], none, false);
+  store.reels.move([byCode('C').id], 'other'); // by hand
+  const r = store.reels.applyCollections(
+    new Map([
+      ['A', ['Gym', 'Legs']],
+      ['B', ['Recipes']],
+      ['C', ['Recipes']],
+      ['NOT_HERE', ['Recipes']],
+    ]),
+  );
+  expect(r).toEqual({ created: ['Legs', 'Recipes'], moved: 2 });
+  const cat = (name: string) => store.reels.categories().find((c) => c.name.toLowerCase() === name.toLowerCase())!.id;
+  // An existing category with that name (ignoring case) is used; the first collection wins.
+  expect(byCode('A').categoryId).toBe(cat('Gym'));
+  expect(byCode('A').collections).toEqual(['Gym', 'Legs']);
+  expect(byCode('B').categoryId).toBe(cat('Recipes'));
+  expect(byCode('C').categoryId).toBe('other');
+  expect(byCode('C').collections).toEqual(['Recipes']);
+  expect(byCode('D').categoryId).toBe('other');
+});
+
+it('a category made from a collection and then deleted is not made again', () => {
+  store.reels.import([parsed('A')], none, false);
+  store.reels.applyCollections(new Map([['A', ['Recipes']]]));
+  const id = store.reels.categories().find((c) => c.name === 'Recipes')!.id;
+  store.reels.deleteCategory(id);
+  expect(store.reels.applyCollections(new Map([['A', ['Recipes']]]))).toEqual({ created: [], moved: 0 });
+  expect(store.reels.categories().map((c) => c.name)).toEqual(['Other']);
+  expect(byCode('A').categoryId).toBe('other');
+});
+
+it('a long collection name is cut to a category name', () => {
+  store.reels.import([parsed('A')], none, false);
+  const long = 'x'.repeat(60);
+  expect(store.reels.applyCollections(new Map([['A', [long]]])).created).toEqual(['x'.repeat(40)]);
+});

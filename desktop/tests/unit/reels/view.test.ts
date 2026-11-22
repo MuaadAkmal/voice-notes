@@ -64,14 +64,25 @@ it('tab counts follow the reels shown', () => {
 
 it('says how a fetch went, in a line', () => {
   const summary = { added: 3, sorted: 1, toOther: 2, alreadyHere: 4, collections: [] };
-  const r = (kind: ReelFetchResult['kind'], found = 7) => fetchResultText({ kind, found, summary, username: 'alice' });
+  const none = { created: [], moved: 0 };
+  const r = (kind: ReelFetchResult['kind'], found = 7) => fetchResultText({ kind, found, summary, username: 'alice', fromCollections: none });
   expect(r('done')).toBe('@alice: Imported 3 new reels · 1 sorted · 2 in Other · 4 already here');
   expect(r('signed-out')).toBe('@alice: Instagram signed this account out. Sign in again to get its saved reels. (Imported 3 new reels first.)');
-  expect(fetchResultText({ kind: 'signed-out', found: 0, summary: { ...summary, added: 0 }, username: 'alice' })).toBe(
+  expect(fetchResultText({ kind: 'signed-out', found: 0, summary: { ...summary, added: 0 }, username: 'alice', fromCollections: none })).toBe(
     '@alice: Instagram signed this account out. Sign in again to get its saved reels.',
   );
   expect(r('checkpoint')).toContain('Instagram wants to check it’s you');
   expect(r('rate-limited')).toContain('Instagram asked to slow down');
   expect(r('offline')).toContain('You’re offline');
   expect(r('error')).toContain('Instagram didn’t answer as expected');
+});
+
+it('tells what the collections did', () => {
+  const summary = { added: 0, sorted: 0, toOther: 0, alreadyHere: 4, collections: [] };
+  expect(fetchResultText({ kind: 'done', found: 4, summary, username: 'alice', fromCollections: { created: ['Recipes', 'Legs'], moved: 5 } })).toBe(
+    '@alice: No new reels · 4 already here · 2 categories from your collections · 5 moved into them',
+  );
+  expect(fetchResultText({ kind: 'done', found: 4, summary, username: 'alice', fromCollections: { created: [], moved: 1 } })).toBe(
+    '@alice: No new reels · 4 already here · 1 moved into your collections',
+  );
 });

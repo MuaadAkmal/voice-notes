@@ -56,17 +56,19 @@ export function createInstagramAccounts(d: Deps) {
         incremental,
         now: d.now,
       });
+      let fromCollections = { created: [] as string[], moved: 0 };
       if (outcome.kind === 'done') {
-        // Collections on the first full fetch only: reading each one again every time would be many more requests.
-        if (!incremental) {
-          const collections = await fetchCollections((p) => client.get(p), d.wait);
-          d.store.addCollections(collections);
-          summary.collections = [...new Set([...collections.values()].flat())];
-        }
+        // Every fetch: each collection is read until a page already recorded in it, then becomes a category.
+        const collections = await fetchCollections(
+          (p) => client.get(p),
+          d.wait,
+          (name, codes) => d.store.allInCollection(name, codes),
+        );
+        fromCollections = d.store.applyCollections(collections);
         d.store.markFetched(account.id);
         d.changed();
       }
-      return { ...outcome, summary, username: account.username };
+      return { ...outcome, summary, username: account.username, fromCollections };
     } finally {
       client.close();
     }
