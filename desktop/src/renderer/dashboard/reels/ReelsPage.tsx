@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, Download, LogIn, Plus, RefreshCw, Search } from 'lucide-react';
+import { CheckSquare, LogIn, Plus, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Reel, ReelAccountView, ReelCategory, Settings } from '../../../shared/channels';
 import { cleanIpcError } from '../../../shared/format';
 import { rangeSelect, toggle } from '../../../shared/reels/selection';
-import { byAccount, fetchResultText, filterReels, importSummaryText, withCounts } from '../../../shared/reels/view';
+import { byAccount, fetchResultText, filterReels, withCounts } from '../../../shared/reels/view';
 import { onDropped } from '../dnd';
 import { Avatar } from '../Avatar';
 import { useConfirm } from '../ConfirmDialog';
@@ -34,7 +33,7 @@ const readAccount = () => {
 /** 'move-new': a new category the selection moves into once it exists. */
 type Editing = { mode: 'new' } | { mode: 'move-new' } | { mode: 'edit'; category: ReelCategory } | null;
 
-/** Saved Instagram reels from the user's export, in their own categories, laid out like a profile. */
+/** Saved Instagram reels from the user's signed-in accounts, in their own categories, laid out like a profile. */
 export function ReelsPage() {
   const toast = useToast();
   const confirm = useConfirm();
@@ -57,8 +56,6 @@ export function ReelsPage() {
   const [query, setQuery] = useState('');
   const [playing, setPlaying] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
-  const [importing, setImporting] = useState(false);
-  const [offer, setOffer] = useState<string[]>([]);
   const [explainPlan, setExplainPlan] = useState(false);
   // Selection mode: tiles toggle instead of playing; Shift-click ranges from the last one clicked.
   const [selecting, setSelecting] = useState(false);
@@ -113,29 +110,13 @@ export function ReelsPage() {
   };
   const fail = (e: unknown) => toast(cleanIpcError(e));
 
-  const runImport = async () => {
-    setImporting(true);
-    try {
-      const summary = await api.reelsImport();
-      if (!summary) return;
-      toast(importSummaryText(summary));
-      offerCollections(summary.collections);
-    } catch (e) {
-      fail(e);
-    } finally {
-      setImporting(false);
-    }
-  };
-  const offerCollections = (names: string[]) => {
-    if (categories.every((c) => c.builtin) && names.length) setOffer(names);
-  };
   const addAccount = async () => {
     try {
       const added = await api.reelsAddAccount();
       if (added) {
         toast(`Signed in as @${added.username}`);
         pickAccount(added.id);
-        // Straight on to its saved reels and collections: no export needed.
+        // Straight on to its saved reels and collections.
         await fetchAccounts([added.id]);
       }
     } catch (e) {
@@ -176,7 +157,7 @@ export function ReelsPage() {
   const remove = async (ids: string[]) => {
     const ok = await confirm({
       title: ids.length === 1 ? 'Remove this reel from the app?' : `Remove ${ids.length} reels from the app?`,
-      description: 'They stay saved on Instagram. Importing again won\'t bring them back.',
+      description: 'They stay saved on Instagram. Getting saved reels again won\'t bring them back.',
       confirmLabel: 'Remove',
     });
     if (!ok) return;
@@ -254,10 +235,6 @@ export function ReelsPage() {
                 </Button>
               )
             )}
-            <Button size="sm" variant={accounts.length ? 'outline' : 'default'} onClick={runImport} disabled={importing}>
-              <Download className="h-4 w-4" />
-              {importing ? 'Importing…' : 'Import export'}
-            </Button>
             <Button size="sm" variant="outline" onClick={() => setEditing({ mode: 'new' })}>
               <Plus className="h-4 w-4" />
               Category
@@ -278,7 +255,7 @@ export function ReelsPage() {
       </header>
 
       {reels.length === 0 ? (
-        <EmptyState onImport={runImport} importing={importing} onSignIn={accounts.length ? null : addAccount} />
+        <EmptyState onSignIn={accounts.some((a) => a.signedIn) ? null : addAccount} onFetch={fetchSaved} fetching={fetchingNow} />
       ) : (
         <>
           <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -356,84 +333,29 @@ export function ReelsPage() {
         onSubmit={saveCategory}
         onClose={() => setEditing(null)}
       />
-      <CollectionsOffer names={offer} onClose={() => setOffer([])} onFail={fail} />
       <PlanExplainer open={explainPlan} onClose={() => setExplainPlan(false)} />
     </div>
   );
 }
 
-function EmptyState({ onImport, importing, onSignIn }: { onImport: () => void; importing: boolean; onSignIn: (() => void) | null }) {
+function EmptyState({ onSignIn, onFetch, fetching }: { onSignIn: (() => void) | null; onFetch: () => void; fetching: number | null }) {
   return (
     <div className="mt-10 rounded-2xl border bg-card p-6">
       <h2 className="text-base font-medium">Bring in your saved reels</h2>
-      {onSignIn && (
-        <>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Sign in to Instagram here and get them straight away, or import Instagram's download of your data.
-          </p>
-          <Button className="mt-4" variant="outline" onClick={onSignIn}>
-            <LogIn className="h-4 w-4" />
-            Sign in to Instagram
-          </Button>
-          <h3 className="mt-6 text-sm font-medium">Or import your data download</h3>
-        </>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Sign in to Instagram here: your saved reels come straight in, and each collection becomes a category.
+      </p>
+      {onSignIn ? (
+        <Button className="mt-4" onClick={onSignIn}>
+          <LogIn className="h-4 w-4" />
+          Sign in to Instagram
+        </Button>
+      ) : (
+        <Button className="mt-4" onClick={onFetch} disabled={fetching !== null}>
+          <RefreshCw className={fetching !== null ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+          {fetching !== null ? `Getting saved reels… ${fetching}` : 'Get saved reels'}
+        </Button>
       )}
-      <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
-        <li>In Instagram, open Accounts Center, then Your information and permissions, then Download your information.</li>
-        <li>Choose Some of your information, tick Saved, and pick the JSON format. Instagram emails you when it's ready.</li>
-        <li>Download the zip, then pick the downloaded zip or saved_posts.json here.</li>
-      </ol>
-      <Button className="mt-5" onClick={onImport} disabled={importing}>
-        <Download className="h-4 w-4" />
-        {importing ? 'Importing…' : 'Import export'}
-      </Button>
     </div>
-  );
-}
-
-/** After a first import: make categories from the Instagram collection names it found. */
-function CollectionsOffer({ names, onClose, onFail }: { names: string[]; onClose: () => void; onFail: (e: unknown) => void }) {
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  useEffect(() => setPicked(new Set(names)), [names]);
-  const create = async () => {
-    for (const n of picked) await api.reelsAddCategory(n.slice(0, 40), []).catch(onFail);
-    onClose();
-  };
-  return (
-    <Dialog open={names.length > 0} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Use your Instagram collections?</DialogTitle>
-          <DialogDescription>Make a category for each collection you pick. Your reels stay where they are.</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-2">
-          {names.map((n) => (
-            <label key={n} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={picked.has(n)}
-                onChange={(e) =>
-                  setPicked((p) => {
-                    const next = new Set(p);
-                    if (e.target.checked) next.add(n);
-                    else next.delete(n);
-                    return next;
-                  })
-                }
-              />
-              {n}
-            </label>
-          ))}
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Not now
-          </Button>
-          <Button onClick={create} disabled={picked.size === 0}>
-            Create {picked.size === 1 ? 'category' : 'categories'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

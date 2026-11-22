@@ -103,7 +103,7 @@ it('fetches saved reels into the library, page by page, and records the account'
     kind: 'done',
     found: 3,
     username: 'alice',
-    summary: { added: 3, sorted: 0, toOther: 3, alreadyHere: 0, collections: [] },
+    summary: { added: 3, sorted: 0, toOther: 3, alreadyHere: 0 },
     fromCollections: { created: [], moved: 0 },
   });
   expect(store.reels.list().map((r) => [r.shortcode, r.accounts])).toEqual([
@@ -180,7 +180,6 @@ it('every fetch turns the account’s collections into categories and moves thei
   side.pages.set('alice', [page(['AAA01', 'BBB02'], false)]);
   const first = await ig.fetch(a.id);
   expect(first.fromCollections).toEqual({ created: ['Recipes'], moved: 1 });
-  expect(first.summary.collections).toEqual([]);
   const recipes = store.reels.categories().find((c) => c.name === 'Recipes')!.id;
   expect(store.reels.list().find((r) => r.shortcode === 'BBB02')!.categoryId).toBe(recipes);
   // A later fetch reads collections again: a reel newly added to one moves too.

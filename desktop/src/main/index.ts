@@ -1,4 +1,4 @@
-import { app, autoUpdater, type BrowserWindow, desktopCapturer, dialog, nativeTheme, net, Notification, powerMonitor, screen, session, shell } from 'electron';
+import { app, autoUpdater, type BrowserWindow, desktopCapturer, nativeTheme, net, Notification, powerMonitor, screen, session, shell } from 'electron';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -1271,8 +1271,6 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     },
     pagesChanged: () => toDashboard(Ch.PagesChanged),
   });
-  // Reels: under test the Import button reads this file instead of opening the picker (__voiceNotes.reels.importFile).
-  let reelsTestFile: string | null = null;
   // Reel thumbnails load in the background, one every few seconds, never while recording or dictating.
   const posterSource = testing ? null : createPosterSource();
   const reelThumbs = posterSource
@@ -1528,18 +1526,6 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
       },
     },
     reelsChanged: () => toDashboard(Ch.ReelsChanged),
-    pickReelsExport: async () => {
-      if (testing) return reelsTestFile;
-      const win = dashboard && !dashboard.isDestroyed() ? dashboard : undefined;
-      const options: Electron.OpenDialogOptions = {
-        title: 'Import your Instagram export',
-        properties: ['openFile'],
-        filters: [{ name: 'Instagram export', extensions: ['zip', 'json'] }],
-      };
-      const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-      return picked.canceled ? null : (picked.filePaths[0] ?? null);
-    },
-    onReelsImported: () => reelThumbs?.kick(),
     reelVideo: (shortcode) => reelVideos.get(shortcode),
     setFeedOpen: (open) => {
       if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.setBackgroundThrottling(!open);
@@ -1604,8 +1590,6 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
         service: connectors,
       },
       reels: {
-        // The file the Import button reads instead of opening the picker.
-        importFile: (p: string | null) => void (reelsTestFile = p),
         // What the feed's video lookup answers per shortcode (default: none, as for licensed music).
         videos: reelTestVideos,
         // Instagram itself: signIns, pages (per username) and signedOut partitions.

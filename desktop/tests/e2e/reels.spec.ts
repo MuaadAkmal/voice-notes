@@ -1,10 +1,6 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { strToU8, zipSync } from 'fflate';
 import { expect, test } from '@playwright/test';
-import { item } from '../unit/reels/fixtures';
 import { launch, type TestApp } from './launch';
+import { nextSignIn } from './reels-instagram';
 
 let t: TestApp;
 
@@ -12,38 +8,36 @@ test.afterEach(async () => {
   await t.close();
 });
 
-/** A made-up export zip of six reels. */
-function exportZip(): string {
-  const posts = [
-    item({ code: 'GYM01', caption: 'Leg day finisher', tags: ['fitness'], username: 'coach_a', ts: 1795000006 }),
-    item({ code: 'GYM02', caption: 'Mobility for desk workers', tags: ['fitness', 'mobility'], username: 'coach_b', ts: 1795000005 }),
-    item({ code: 'FTB01', caption: 'Messi free kick breakdown', tags: ['football'], username: 'ball_x', ts: 1795000004 }),
-    item({ code: 'PIA01', caption: 'Piano cover of an old song', username: 'keys', ts: 1795000003 }),
-    item({ code: 'EDT01', caption: 'Three cuts every editor should know', username: 'cutter', ts: 1795000002 }),
-    item({ code: 'SUN01', caption: 'Sun is alone every day, yet still shines', username: 'quotes', ts: 1795000001 }),
-  ];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vn-reels-e2e-'));
-  const file = path.join(dir, 'instagram-export.zip');
-  fs.writeFileSync(file, zipSync({ 'your_instagram_activity/saved/saved_posts.json': strToU8(JSON.stringify(posts)) }));
-  return file;
+/** Six made-up saved reels, newest first. */
+const SIX = [
+  { code: 'GYM01', caption: 'Leg day finisher #fitness', username: 'coach_a' },
+  { code: 'GYM02', caption: 'Mobility for desk workers #fitness #mobility', username: 'coach_b' },
+  { code: 'FTB01', caption: 'Messi free kick breakdown #football', username: 'ball_x' },
+  { code: 'PIA01', caption: 'Piano cover of an old song', username: 'keys' },
+  { code: 'EDT01', caption: 'Three cuts every editor should know', username: 'cutter' },
+  { code: 'SUN01', caption: 'Sun is alone every day, yet still shines', username: 'quotes' },
+];
+
+/** Opens the Reels tab and signs in to the Instagram stand-in as @me, whose six saved reels come straight in. */
+async function signInWithSix(): Promise<void> {
+  await nextSignIn(t, 'me', SIX);
+  await t.dashboard.getByRole('button', { name: /^Reels/ }).click();
+  await t.dashboard.getByRole('button', { name: 'Sign in to Instagram' }).first().click();
+  await expect(t.dashboard.getByTestId('reel-tile')).toHaveCount(6);
 }
 
-test('the Reels tab imports an export, adds a category and plays a reel', async () => {
+test('the Reels tab signs in to Instagram, gets the saved reels, adds a category and plays a reel', async () => {
   t = await launch();
   const d = t.dashboard;
-  const zip = exportZip();
-  await t.app.evaluate((_e, p) => {
-    const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
-    h.reels.importFile(p);
-  }, zip);
+  await nextSignIn(t, 'me', SIX);
 
   await d.getByRole('button', { name: /^Reels/ }).click();
   await expect(d.getByText('Bring in your saved reels')).toBeVisible();
-  await d.getByRole('button', { name: 'Import export' }).first().click();
-  await expect(d.getByText('Imported 6 new reels · 6 in Other')).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Import export' })).toHaveCount(0);
+  await d.getByRole('button', { name: 'Sign in to Instagram' }).first().click();
+  await expect(d.getByText('@me: Imported 6 new reels · 6 in Other')).toBeVisible();
   await expect(d.getByTestId('reel-tile')).toHaveCount(6);
   await expect(d.getByTestId('reels-counts')).toHaveText('6 saved reels · 0 categories');
-
   // Free plan: auto-sort is locked behind a plan badge.
   await d.getByRole('button', { name: 'Standard / Pro' }).click();
   await expect(d.getByText("It's on the Standard and Pro plans.")).toBeVisible();
@@ -63,7 +57,7 @@ test('the Reels tab imports an export, adds a category and plays a reel', async 
   await expect(d.getByTestId('reel-tile')).toHaveCount(1);
   await d.getByRole('textbox', { name: 'Search reels' }).fill('');
 
-  // Open a reel: one with no video file (licensed music) plays on Instagram's own page, logged out.
+  // Open a reel: one with no video file (licensed music) plays on Instagram's own page, in the account's session.
   await d.getByRole('button', { name: /^@coach_a/ }).click();
   const player = d.getByTestId('reel-player');
   await expect(player).toContainText('Leg day finisher');
@@ -71,12 +65,12 @@ test('the Reels tab imports an export, adds a category and plays a reel', async 
   await expect(player).toContainText('1 / 6');
   const view = player.getByTestId('instagram-view');
   await expect(view).toHaveAttribute('src', 'https://www.instagram.com/reel/GYM01/');
-  await expect(view).toHaveAttribute('partition', 'reels-web');
+  await expect(view).toHaveAttribute('partition', /^persist:ig-/);
   // Main's guard let it attach (it refuses anything but a reel page in an Instagram session).
   await expect
     .poll(() => t.app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview').length))
     .toBe(1);
-  await expect(player.getByRole('button', { name: 'Sign in to Instagram (optional)' })).toBeVisible();
+  await expect(player.getByRole('button', { name: 'Sign in to Instagram (optional)' })).toHaveCount(0);
   await player.getByRole('button', { name: 'Open on Instagram' }).last().click();
   await expect
     .poll(() => t.app.evaluate(() => (globalThis as unknown as { __voiceNotes: { openedExternal: string[] } }).__voiceNotes.openedExternal))
@@ -92,15 +86,11 @@ test('the Reels tab imports an export, adds a category and plays a reel', async 
 test('the feed plays a reel’s video file, steps by keys and wheel, and keeps a moved reel in view', async () => {
   t = await launch();
   const d = t.dashboard;
-  const zip = exportZip();
-  await t.app.evaluate((_e, p) => {
+  await t.app.evaluate(() => {
     const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
-    h.reels.importFile(p);
     h.reels.videos.FTB01 = { kind: 'ok', url: 'https://video.test.fbcdn.net/ftb01.mp4' };
-  }, zip);
-  await d.getByRole('button', { name: /^Reels/ }).click();
-  await d.getByRole('button', { name: 'Import export' }).first().click();
-  await expect(d.getByTestId('reel-tile')).toHaveCount(6);
+  });
+  await signInWithSix();
   await d.evaluate(() => (window as unknown as { dashboardApi: { reelsAddCategory(n: string, k: string[]): Promise<unknown> } }).dashboardApi.reelsAddCategory('Gym', []));
   // From the Other tab, which the reel will leave.
   await d.getByRole('tab', { name: /^Other/ }).click();
@@ -134,14 +124,8 @@ test('the feed plays a reel’s video file, steps by keys and wheel, and keeps a
 test('selecting many reels moves them together; Esc ends selecting', async () => {
   t = await launch();
   const d = t.dashboard;
-  const zip = exportZip();
-  await t.app.evaluate((_e, p) => {
-    const h = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes; // eslint-disable-line @typescript-eslint/no-explicit-any
-    h.reels.importFile(p);
-  }, zip);
-  await d.getByRole('button', { name: /^Reels/ }).click();
-  await d.getByRole('button', { name: 'Import export' }).first().click();
-  await expect(d.getByTestId('reel-tile')).toHaveCount(6);
+  await signInWithSix();
+
 
   // Into a new category straight from the bar.
   await d.getByRole('button', { name: 'Select', exact: true }).click();

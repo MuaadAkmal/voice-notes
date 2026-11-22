@@ -25,7 +25,7 @@ type Deps = {
   now(): number;
 };
 
-const empty = (): ImportSummary => ({ added: 0, sorted: 0, toOther: 0, alreadyHere: 0, collections: [] });
+const empty = (): ImportSummary => ({ added: 0, sorted: 0, toOther: 0, alreadyHere: 0 });
 
 /** The Reels tab's Instagram accounts: signing in and out, and fetching what each one saved. */
 export function createInstagramAccounts(d: Deps) {

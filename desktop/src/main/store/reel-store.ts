@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { ImportSummary, Reel, ReelAccount, ReelCategory } from '../../shared/channels';
 import { chooseCategory } from '../../shared/reels/auto-sort';
-import type { ParsedReel } from '../../shared/reels/export';
+import type { ParsedReel } from '../../shared/reels/instagram';
 
 export const OTHER_ID = 'other';
 const MAX_THUMB_TRIES = 3;
@@ -251,8 +251,7 @@ export class ReelStore {
    * only gain new collection names and an earlier saved date; their category never changes.
    */
   import(posts: ParsedReel[], collections: Map<string, string[]>, autoSort: boolean): ImportSummary {
-    const summary: ImportSummary = { added: 0, sorted: 0, toOther: 0, alreadyHere: 0, collections: [] };
-    const seenCollections = new Set<string>();
+    const summary: ImportSummary = { added: 0, sorted: 0, toOther: 0, alreadyHere: 0 };
     const categories = this.categories();
     const memory = this.creatorMemory();
     const find = this.sqlite.prepare('SELECT id, collections, saved_at FROM reels WHERE shortcode = ?');
@@ -271,7 +270,6 @@ export class ReelStore {
     this.sqlite.transaction(() => {
       for (const p of posts) {
         const names = collections.get(p.shortcode) ?? [];
-        names.forEach((n) => seenCollections.add(n));
         const known = find.get(p.shortcode) as { id: string; collections: string; saved_at: number } | undefined;
         if (known) {
           summary.alreadyHere++;
@@ -291,7 +289,6 @@ export class ReelStore {
         );
       }
     })();
-    summary.collections = [...seenCollections];
     return summary;
   }
 

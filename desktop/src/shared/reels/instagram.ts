@@ -1,7 +1,17 @@
 // Reads the user's saved posts the way Instagram's website does for its Saved tab, from inside an instagram.com page
 // in that account's session. Unofficial: see docs/superpowers/specs/2026-11-22-reels-instagram-accounts-design.md.
 import type { ReelFetchKind } from '../channels';
-import type { ParsedReel } from './export';
+
+/** A saved post as read from Instagram, before it joins the library. */
+export type ParsedReel = {
+  shortcode: string;
+  url: string;
+  creator: string;
+  creatorName: string;
+  caption: string;
+  hashtags: string[];
+  savedAt: number;
+};
 
 /** The web app's id, sent by instagram.com's own pages with every API request. */
 export const IG_APP_ID = '936619743392459';

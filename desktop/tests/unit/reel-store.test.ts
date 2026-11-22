@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { NoteStore } from '../../src/main/store/note-store';
-import type { ParsedReel } from '../../src/shared/reels/export';
+import type { ParsedReel } from '../../src/shared/reels/instagram';
 
 let clock: number;
 let store: NoteStore;
@@ -42,7 +42,7 @@ it('imports, auto-sorting when asked', () => {
     none,
     true,
   );
-  expect(summary).toEqual({ added: 3, sorted: 2, toOther: 1, alreadyHere: 0, collections: [] });
+  expect(summary).toEqual({ added: 3, sorted: 2, toOther: 1, alreadyHere: 0 });
   expect(countOf('Gym')).toBe(1);
   expect(countOf('Football')).toBe(1);
   expect(countOf('Other')).toBe(1);
@@ -70,7 +70,7 @@ it('re-import adds only new reels, merges collections and an earlier savedAt, ne
     new Map([['A', ['Saves']], ['D', ['Saves']]]),
     true,
   );
-  expect(summary).toEqual({ added: 1, sorted: 0, toOther: 1, alreadyHere: 3, collections: ['Saves'] });
+  expect(summary).toEqual({ added: 1, sorted: 0, toOther: 1, alreadyHere: 3 });
   expect(byCode('A')).toMatchObject({ categoryId: fb.id, sortedBy: 'manual', collections: ['Saves'], savedAt: 10 });
 });
 

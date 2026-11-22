@@ -41,11 +41,11 @@ it('search matches caption, hashtags, username and display name, accent-insensit
 });
 
 it('summarises an import, leaving out the parts that are zero', () => {
-  expect(importSummaryText({ added: 87, sorted: 62, toOther: 25, alreadyHere: 325, collections: [] })).toBe(
+  expect(importSummaryText({ added: 87, sorted: 62, toOther: 25, alreadyHere: 325 })).toBe(
     'Imported 87 new reels · 62 sorted · 25 in Other · 325 already here',
   );
-  expect(importSummaryText({ added: 1, sorted: 0, toOther: 1, alreadyHere: 0, collections: [] })).toBe('Imported 1 new reel · 1 in Other');
-  expect(importSummaryText({ added: 0, sorted: 0, toOther: 0, alreadyHere: 12, collections: [] })).toBe('No new reels · 12 already here');
+  expect(importSummaryText({ added: 1, sorted: 0, toOther: 1, alreadyHere: 0 })).toBe('Imported 1 new reel · 1 in Other');
+  expect(importSummaryText({ added: 0, sorted: 0, toOther: 0, alreadyHere: 12 })).toBe('No new reels · 12 already here');
 });
 
 it('the account picker shows only what that account saved; All shows everything', () => {
@@ -63,7 +63,7 @@ it('tab counts follow the reels shown', () => {
 });
 
 it('says how a fetch went, in a line', () => {
-  const summary = { added: 3, sorted: 1, toOther: 2, alreadyHere: 4, collections: [] };
+  const summary = { added: 3, sorted: 1, toOther: 2, alreadyHere: 4 };
   const none = { created: [], moved: 0 };
   const r = (kind: ReelFetchResult['kind'], found = 7) => fetchResultText({ kind, found, summary, username: 'alice', fromCollections: none });
   expect(r('done')).toBe('@alice: Imported 3 new reels · 1 sorted · 2 in Other · 4 already here');
@@ -78,7 +78,7 @@ it('says how a fetch went, in a line', () => {
 });
 
 it('tells what the collections did', () => {
-  const summary = { added: 0, sorted: 0, toOther: 0, alreadyHere: 4, collections: [] };
+  const summary = { added: 0, sorted: 0, toOther: 0, alreadyHere: 4 };
   expect(fetchResultText({ kind: 'done', found: 4, summary, username: 'alice', fromCollections: { created: ['Recipes', 'Legs'], moved: 5 } })).toBe(
     '@alice: No new reels · 4 already here · 2 categories from your collections · 5 moved into them',
   );
