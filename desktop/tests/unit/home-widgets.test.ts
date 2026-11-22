@@ -6,6 +6,7 @@ import {
   builtInPageId,
   canAdd,
   hasCalendar,
+  hasReels,
   hasReminders,
   ensureLocked,
   isPinned,
@@ -220,5 +221,21 @@ describe('the reminders widget', () => {
 
   it('defaults to 1×3', () => {
     expect(widgetSize(rem())).toEqual({ w: 1, h: 3 });
+  });
+});
+
+describe('the reels widget', () => {
+  const reels = (id = 'v'): HomeWidget => ({ id, type: 'reels' });
+
+  it('a second reels card is refused', () => {
+    const one = addWidget([], reels('v1'));
+    expect(hasReels(one)).toBe(true);
+    expect(addWidget(one, reels('v2'))).toEqual(one);
+  });
+
+  it('pruneWidgets and keepExisting keep it; it defaults to 1×2', () => {
+    expect(pruneWidgets([reels(), page('a', p1)], [p1])).toEqual([reels()]);
+    expect(keepExisting([reels()], [])).toEqual([reels()]);
+    expect(widgetSize(reels())).toEqual({ w: 1, h: 2 });
   });
 });

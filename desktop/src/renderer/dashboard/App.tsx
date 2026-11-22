@@ -74,6 +74,13 @@ export function App() {
 
   // A reminder notification was clicked.
   useEffect(() => api.onOpenReminders(() => navigate({ kind: 'reminders' })), []);
+  // Reels with Not watched on (the digest's notification, the Home card): a new number each time, so an open tab turns it on too.
+  const [reelsUnwatched, setReelsUnwatched] = useState(0);
+  const watchReels = () => {
+    setReelsUnwatched((n) => n + 1);
+    navigate({ kind: 'reels' });
+  };
+  useEffect(() => api.onOpenReelsUnwatched(watchReels), []);
 
   useEffect(() => {
     loadNotes();
@@ -148,13 +155,14 @@ export function App() {
               <HomePage pages={pages} onOpenPage={openPage}
                 onOpenConnectors={() => navigate({ kind: 'connectors' })}
                 onOpenReminders={() => navigate({ kind: 'reminders' })}
+                onWatchReels={watchReels}
               />
             ) : view.kind === 'dictation' ? (
               <DictationPage />
             ) : view.kind === 'pomodoro' ? (
               <PomodoroPage />
             ) : view.kind === 'reels' ? (
-              <ReelsPage onOpenPage={openPage} />
+              <ReelsPage onOpenPage={openPage} showUnwatched={reelsUnwatched} />
             ) : view.kind === 'voice' ? (
               <VoicePage />
             ) : view.kind === 'settings' ? (

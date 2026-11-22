@@ -344,3 +344,35 @@ test('a reel on screen a few seconds counts as watched; Not watched hides it; th
   await d.getByRole('menuitem', { name: 'Mark as not watched' }).click();
   await expect(d.locator('[data-testid="reel-tile"][data-watched="false"]')).toHaveCount(6);
 });
+
+test('the Monday digest fetches new saves and says what came in; the Home card opens Reels on Not watched', async () => {
+  t = await launch();
+  const d = t.dashboard;
+  await signInWithSix();
+  // Next Monday, 10:00 (this machine's time): the six reels were saved within the week before it.
+  const monday = new Date();
+  monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
+  monday.setHours(10, 0, 0, 0);
+  const shown = await t.app.evaluate(async (_e, now) => {
+    const digest = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes.reels.digest; // eslint-disable-line @typescript-eslint/no-explicit-any
+    // The first check only notes this week; nothing is shown until Monday.
+    await digest.check();
+    digest.setNow(() => now);
+    await digest.check();
+    await digest.check(); // once a week
+    return digest.shown as string[];
+  }, monday.getTime());
+  expect(shown).toEqual(['6 reels saved last week · 6 not watched yet']);
+
+  await d.getByRole('button', { name: /^Home/ }).click();
+  await d.getByRole('button', { name: 'Add widget' }).click();
+  const dialog = d.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Reels this week', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add widget' }).click();
+  const card = d.getByTestId('reels-widget');
+  await expect(card).toContainText('Saved this week');
+  await expect(card).toContainText('6 not watched in all');
+  await card.getByRole('button', { name: 'Watch the new ones' }).click();
+  await expect(d.getByRole('button', { name: 'Not watched' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(d.getByTestId('reel-tile')).toHaveCount(6);
+});

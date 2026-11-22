@@ -12,8 +12,14 @@ export const hasCalendar = (ws: HomeWidget[]): boolean => ws.some((w) => w.type 
 /** Home shows at most one Upcoming reminders card. */
 export const hasReminders = (ws: HomeWidget[]): boolean => ws.some((w) => w.type === 'reminders');
 
+/** Home shows at most one Reels this week card. */
+export const hasReels = (ws: HomeWidget[]): boolean => ws.some((w) => w.type === 'reels');
+
 export const addWidget = (ws: HomeWidget[], w: HomeWidget): HomeWidget[] =>
-  canAdd(ws) && !(w.type === 'calendar' && hasCalendar(ws)) && !(w.type === 'reminders' && hasReminders(ws))
+  canAdd(ws) &&
+  !(w.type === 'calendar' && hasCalendar(ws)) &&
+  !(w.type === 'reminders' && hasReminders(ws)) &&
+  !(w.type === 'reels' && hasReels(ws))
     ? [...ws, w]
     : ws;
 
@@ -96,6 +102,8 @@ export const widgetSize = (w: HomeWidget): { w: number; h: number } =>
       ? { w: 1, h: 2 }
       : w.type === 'calendar' || w.type === 'reminders'
         ? { w: 1, h: 3 }
+        : w.type === 'reels'
+          ? { w: 1, h: 2 }
         : { w: 2, h: 2 };
 
 export const resizeWidget = (

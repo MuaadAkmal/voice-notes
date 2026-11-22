@@ -26,6 +26,7 @@ const HomeWidgetSchema = z.discriminatedUnion('type', [
   z.object({ id: z.uuid(), type: z.literal('page'), pageId: z.uuid(), w: Span, h: Span, locked: z.literal(true).optional() }),
   z.object({ id: z.uuid(), type: z.literal('calendar'), w: Span, h: Span }),
   z.object({ id: z.uuid(), type: z.literal('reminders'), w: Span, h: Span }),
+  z.object({ id: z.uuid(), type: z.literal('reels'), w: Span, h: Span }),
 ]);
 
 const TranscriptionSchema = z
@@ -101,6 +102,8 @@ export const SettingsFieldSchemas = {
   newLines: z.record(z.string().max(64), z.number().int().min(1).max(999)),
   storageWarned: z.enum(['low', 'full']).nullable(),
   reelsAutoSort: z.boolean(),
+  reelsDigest: z.boolean(),
+  reelsDigestWeek: z.string().max(20).nullable(),
   lastPlan: z.string().max(40).nullable(),
 } satisfies { [K in keyof Settings]: z.ZodType<Settings[K]> };
 

@@ -61,6 +61,8 @@ export const DEFAULT_SETTINGS: Settings = {
   newLines: {},
   storageWarned: null,
   reelsAutoSort: true,
+  reelsDigest: true,
+  reelsDigestWeek: null,
   lastPlan: null,
 };
 

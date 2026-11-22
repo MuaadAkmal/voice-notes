@@ -37,6 +37,8 @@ import { ThumbQueue } from './reels/thumb-queue';
 import { withAccountPoster } from './reels/poster-fallback';
 import { makeReelPage } from './reels/reel-page';
 import { createReelTranscriber } from './reels/transcriber';
+import { ReelsDigest } from './reels/digest';
+import { digestsShown, showReelsDigest } from './reels/digest-notify';
 import { createVideoSource } from './reels/video';
 import { REEL_VIDEO_URL_PATTERNS, VideoCache, withoutReferer } from './reels/video-cache';
 import { RecorderController } from './recorder/controller';
@@ -1355,6 +1357,20 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     wait: () => (testing ? Promise.resolve() : new Promise((r) => setTimeout(r, 1500 + Math.random() * 1500))),
     now: () => Date.now(),
   });
+  // The Monday reels digest: new saves fetched, then one notification (switch: reelsDigest). Not on its own under test.
+  let digestNow = () => Date.now();
+  const reelsDigest = new ReelsDigest({
+    now: () => digestNow(),
+    enabled: () => settings.reelsDigest,
+    lastWeek: () => settings.reelsDigestWeek,
+    setLastWeek: (week) => updateSettings({ reelsDigestWeek: week }),
+    accounts: () => instagram.views(),
+    fetch: (id) => instagram.fetch(id),
+    list: () => store.reels.list(),
+    show: (text) => showReelsDigest(text, () => showDashboardThen(() => toDashboard(Ch.OpenReelsUnwatched))),
+    timers: { setTimeout, clearTimeout, setInterval, clearInterval },
+  });
+  if (!testing) reelsDigest.start();
   // Under test the clock can be moved forward (__voiceNotes.reminders.setNow) to make a reminder due.
   let reminderNow = () => Date.now();
   const reminders = new RemindersService({
@@ -1593,6 +1609,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     updates.stop();
     if (reelThumbsStart) clearTimeout(reelThumbsStart);
     reelThumbs?.stop();
+    reelsDigest.stop();
     posterSource?.close();
     reelVideoSource?.close();
     if (followTimer) clearInterval(followTimer);
@@ -1643,6 +1660,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
         videos: reelTestVideos,
         // Instagram itself: signIns, pages (per username) and signedOut partitions.
         instagram: igTest,
+        // The Monday digest: check() now (setNow moves its clock); shown: the notifications' texts.
+        digest: { check: () => reelsDigest.check(), setNow: (fn: () => number) => void (digestNow = fn), shown: digestsShown },
       },
       reminders: {
         fired: firedReminders,

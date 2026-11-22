@@ -32,6 +32,8 @@ type Props = {
   hasCalendar: boolean;
   /** Home already has the Upcoming reminders card (only ever one). */
   hasReminders: boolean;
+  /** Home already has the Reels this week card (only ever one). */
+  hasReels: boolean;
   onOpenChange: (open: boolean) => void;
   /** Saves the widget; the dialog stays open until it resolves. */
   onAdd: (w: HomeWidget) => Promise<void>;
@@ -46,6 +48,7 @@ export function AddWidgetDialog({
   pages,
   hasCalendar,
   hasReminders,
+  hasReels,
   onOpenChange,
   onAdd,
 }: Props) {
@@ -68,7 +71,7 @@ export function AddWidgetDialog({
   }, [open]);
 
   const creating = pageId === NEW_PAGE;
-  const pageless = type === 'calendar' || type === 'reminders';
+  const pageless = type === 'calendar' || type === 'reminders' || type === 'reels';
   const valid =
     pageless ||
     ((creating
@@ -79,7 +82,7 @@ export function AddWidgetDialog({
     if (!valid || busy) return;
     setBusy(true);
     try {
-      if (type === 'calendar' || type === 'reminders') {
+      if (type === 'calendar' || type === 'reminders' || type === 'reels') {
         await onAdd({ id: crypto.randomUUID(), type });
         onOpenChange(false);
         return;
@@ -130,6 +133,7 @@ export function AddWidgetDialog({
                 ['page', 'Show a page'],
                 ...(hasCalendar ? [] : ([['calendar', "Today's calendar"]] as const)),
                 ...(hasReminders ? [] : ([['reminders', 'Reminders']] as const)),
+                ...(hasReels ? [] : ([['reels', 'Reels this week']] as const)),
               ] as const
             ).map(([value, text]) => (
               <button
@@ -144,7 +148,11 @@ export function AddWidgetDialog({
             ))}
           </div>
 
-          {type === 'reminders' ? (
+          {type === 'reels' ? (
+            <p className="text-sm text-muted-foreground">
+              The reels you saved this week, how many you haven't watched, and a button to watch them.
+            </p>
+          ) : type === 'reminders' ? (
             <p className="text-sm text-muted-foreground">
               Your next reminders on this PC, with a box to add one.
             </p>

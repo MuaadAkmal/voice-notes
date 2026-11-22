@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckSquare, EyeOff, LogIn, Plus, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import type { Reel, ReelAccountView, ReelCategory, Settings } from '../../../shared/channels';
 import { cleanIpcError } from '../../../shared/format';
 import { rangeSelect, toggle } from '../../../shared/reels/selection';
@@ -35,7 +36,7 @@ const readAccount = () => {
 type Editing = { mode: 'new' } | { mode: 'move-new' } | { mode: 'edit'; category: ReelCategory } | null;
 
 /** Saved Instagram reels from the user's signed-in accounts, in their own categories, laid out like a profile. */
-export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) {
+export function ReelsPage({ onOpenPage, showUnwatched = 0 }: { onOpenPage: (id: string) => void; /** A new number: turn Not watched on. */ showUnwatched?: number }) {
   const toast = useToast();
   const confirm = useConfirm();
   const account = useAccount();
@@ -63,6 +64,16 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
       return false;
     }
   });
+  useEffect(() => {
+    if (!showUnwatched) return;
+    setUnwatchedOnly(true);
+    setTab('all');
+    try {
+      localStorage.setItem(UNWATCHED_KEY, '1');
+    } catch {
+      // Only remembered for next time.
+    }
+  }, [showUnwatched]);
   const toggleUnwatched = () =>
     setUnwatchedOnly((on) => {
       try {
@@ -342,6 +353,10 @@ export function ReelsPage({ onOpenPage }: { onOpenPage: (id: string) => void }) 
               on={settings.reelsAutoSort}
               onChange={(v) => api.setSettings({ reelsAutoSort: v }).then(setSettings).catch(fail)}
             />
+            <label className="flex items-center gap-2 text-sm text-muted-foreground" title="Each Monday: new saves are fetched, then a notification says what came in">
+              <Switch checked={settings.reelsDigest} onCheckedChange={(v) => api.setSettings({ reelsDigest: v }).then(setSettings).catch(fail)} aria-label="Monday digest" />
+              Monday digest
+            </label>
           </div>
         </div>
       </header>

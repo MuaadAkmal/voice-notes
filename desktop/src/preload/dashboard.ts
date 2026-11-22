@@ -207,6 +207,7 @@ const dashboardApi = {
   cancelReminder: (id: string): Promise<void> => ipcRenderer.invoke(Ch.RemindersCancel, { id }),
   onRemindersChanged: (cb: () => void) => subscribe(Ch.RemindersChanged, cb),
   onOpenReminders: (cb: () => void) => subscribe(Ch.OpenReminders, cb),
+  onOpenReelsUnwatched: (cb: () => void) => subscribe(Ch.OpenReelsUnwatched, cb),
   getOnboarding: (): Promise<boolean> => ipcRenderer.invoke(Ch.OnboardingGet),
   onOnboardingChanged: (cb: (show: boolean) => void) => subscribeWith(Ch.OnboardingChanged, cb),
   finishOnboarding: (): Promise<void> => ipcRenderer.invoke(Ch.OnboardingFinish),
