@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import type { HomeWidget, Settings } from '../../shared/channels';
 import { imageRefs } from '../../shared/page-images';
 import { MAX_HOME_WIDGETS } from '../../shared/home-widgets';
-import { type FolderRow, SYNCED_KEYS, type SyncedKey } from '../../shared/sync-ops';
+import { type FolderRow, SYNCED_KEYS, type SyncedKey, type SyncOp } from '../../shared/sync-ops';
 import { type NoteStore, toRow } from '../store/note-store';
 import { type FitnessProfile, type MealRow, PROFILE_ID } from '../../shared/fitness/food';
 import { ALL_ENTITIES, MAX_REQUEST_BYTES, type PullResponse, type SyncServer } from '../../shared/sync/protocol';
@@ -21,7 +21,8 @@ export type SettingsPort = {
 const PUSH_BATCH = 100;
 // The mutations' share of a push request; the rest is room for its ids and the JSON around them.
 const PUSH_BYTES = MAX_REQUEST_BYTES - 4096;
-const MAX_ROUNDS = 3; // push → pull → push again at most this often per run, so a bad merge can't spin
+const MAX_ROUNDS = 3;
+const FITNESS_OP = /^(meal|water|weight|fitness)\./; // push → pull → push again at most this often per run, so a bad merge can't spin
 
 /** Pushes this PC's waiting changes, then pulls everything new, one run at a time. */
 export class SyncEngine {
@@ -96,7 +97,7 @@ export class SyncEngine {
           await this.push();
           await this.pull();
           // A pull can itself queue changes (the Review later merge renames our old page): send them now.
-          if (this.store.sync.outbox.pending().length && ++rounds < MAX_ROUNDS) this.again = true;
+          if (this.store.sync.outbox.pending().some((e) => !this.hold(e.op)) && ++rounds < MAX_ROUNDS) this.again = true;
         } while (this.again);
         return this.changes;
       } finally {
@@ -106,9 +107,13 @@ export class SyncEngine {
     return this.running;
   }
 
+  /** Fitness changes wait until a pull shows the server stores them (else it refuses the batch and nothing syncs). */
+  private hold = (op: SyncOp): boolean => !this.store.sync.state.serverKnowsFitness() && FITNESS_OP.test(op.op);
+
   private async push(): Promise<void> {
     const { state, outbox } = this.store.sync;
-    for (let batch = outbox.takeBatch(PUSH_BATCH, PUSH_BYTES); batch.length; batch = outbox.takeBatch(PUSH_BATCH, PUSH_BYTES)) {
+    const take = () => outbox.takeBatch(PUSH_BATCH, PUSH_BYTES, this.hold);
+    for (let batch = take(); batch.length; batch = take()) {
       try {
         const res = await this.server.push({
           clientId: state.deviceId(),
@@ -131,6 +136,7 @@ export class SyncEngine {
     let res: PullResponse;
     do {
       res = await this.server.pull({ clientId: state.deviceId(), cursor: state.cursor(), entities: [...ALL_ENTITIES] });
+      state.setServerKnowsFitness(res.kinds?.includes('meal') ?? false);
       const changed = applyPull(this.store, res, (prefs) => {
         for (const p of prefs) seen?.add(p.key);
         this.settings.applyRemote(prefs);

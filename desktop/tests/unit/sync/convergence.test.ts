@@ -299,3 +299,33 @@ it('a PC that pulled while it was too old for fitness pulls from the start once,
   expect(cursors[0]).toBe(0);
   expect(cursors[cursors.length - 1]).toBe(old.cursor);
 });
+
+it('against a server from before fitness, notes and pages still sync and fitness changes wait until it knows them', async () => {
+  const server = new ReferenceServer();
+  // As the sync function deployed before fitness: no `kinds` in a pull, and a fitness change is refused (400).
+  let old = true;
+  const pull = server.pull.bind(server);
+  const push = server.push.bind(server);
+  server.pull = async (req) => {
+    const res = await pull(old ? { clientId: req.clientId, cursor: req.cursor } : req);
+    if (!old) return res;
+    const { kinds: _k, ...rest } = res;
+    return rest;
+  };
+  server.push = async (req) => {
+    if (old && req.mutations.some((m) => /^(meal|water|weight|fitness)\./.test(m.op.op))) throw new Error('Invalid change meal.create');
+    return push(req);
+  };
+  const a = pc('PC-A', server, 1_000_000);
+  enable(a);
+  a.store.fitness.addMeal({ at: NOON, kind: 'lunch', text: 'dal', status: 'pending', tries: 0, items: [] });
+  const page = a.store.pages.create(null);
+  await a.engine.sync();
+  expect((await server.rows()).map((r) => r.id)).toContain(page.id);
+  expect(a.store.sync.outbox.pending().map((e) => e.op.op)).toEqual(['meal.create']);
+  // The server is updated: the next sync sends the meal.
+  old = false;
+  await a.engine.sync();
+  expect(a.store.sync.outbox.pending()).toEqual([]);
+  expect((await server.rows()).some((r) => r.entity === 'meal')).toBe(true);
+});

@@ -19,7 +19,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The apps share no code: Kotlin can't import the TypeScript. They share the backend's HTTP contracts, whose wire types live in `desktop/src/shared/<function>/protocol.ts` and `desktop/src/shared/sync/protocol.ts`.
 - A backend change affects both apps, and installed copies of each keep running old versions, so keep function changes backward compatible.
 - A new synced setting needs the `sync` function redeployed first, because it refuses unknown keys.
-- A new synced row kind must be one the server only sends to apps that ask for it (`PullRequest.entities`; a pull without it gets note, page and folder only): an older app can't store a kind it doesn't know.
+- A new synced row kind must be one the server only sends to apps that ask for it (`PullRequest.entities`; a pull without it gets note, page and folder only): an older app can't store a kind it doesn't know. Deploy the `sync` function only from a checkout that has every row kind already released (the fitness kinds from `feat/fitness-tab` on): an older function refuses their changes (the app holds them back, but they won't sync until it's redeployed).
 - Tag releases per app: `desktop-v3.0.1`, `android-v0.1.0`.
 
 ## Contents

@@ -1,6 +1,6 @@
 import { isDescendant } from '../folders.ts';
 import { applyOp, type FolderRow, type PageRow, type RowOp, type SyncedKey, type SyncOp } from '../sync-ops.ts';
-import { type Entity, type FileKind, LEGACY_ENTITIES, PULL_PAGE_SIZE, type PullRequest, type PullResponse, type PushRequest, type PushResponse } from './protocol.ts';
+import { ALL_ENTITIES, type Entity, type FileKind, LEGACY_ENTITIES, PULL_PAGE_SIZE, type PullRequest, type PullResponse, type PushRequest, type PushResponse } from './protocol.ts';
 
 // The sync server's rules for one account at a time, independent of where rows are kept: in memory
 // for the tests, in Postgres inside the Edge Function. Pure TypeScript (runs in Node and Deno).
@@ -60,9 +60,10 @@ export class SyncCore {
     });
   }
 
-  pull(userId: string, req: PullRequest): Promise<PullResponse> {
+  async pull(userId: string, req: PullRequest): Promise<PullResponse> {
     // An app that doesn't name its kinds is from before fitness: it gets only what it can store.
-    return this.store.pullSince(userId, req.cursor, PULL_PAGE_SIZE, req.entities ?? LEGACY_ENTITIES);
+    const res = await this.store.pullSince(userId, req.cursor, PULL_PAGE_SIZE, req.entities ?? LEGACY_ENTITIES);
+    return { ...res, kinds: [...ALL_ENTITIES] };
   }
 
   /** Applies one change and returns the version to ack it with. */

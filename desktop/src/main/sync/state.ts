@@ -85,6 +85,15 @@ export class SyncState {
     this.set('fitness_pulled', '1');
   }
 
+  /** The last pull said the server stores fitness rows (a server from before them refuses their changes). */
+  serverKnowsFitness(): boolean {
+    return this.get('server_fitness') === '1';
+  }
+
+  setServerKnowsFitness(known: boolean): void {
+    this.set('server_fitness', known ? '1' : '0');
+  }
+
   enabled(): boolean {
     return this.get('enabled') === '1';
   }

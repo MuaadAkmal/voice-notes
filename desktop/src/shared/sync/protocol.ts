@@ -34,6 +34,8 @@ export type PullResponse = {
   hasMore: boolean;
   rows: ServerRow[];
   prefs: PullPref[];
+  /** The row kinds this server stores; absent from a server from before fitness (an app holds fitness changes back). */
+  kinds?: Entity[];
 };
 
 export type SyncServer = {

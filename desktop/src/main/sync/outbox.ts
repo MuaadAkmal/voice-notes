@@ -86,9 +86,10 @@ export class Outbox {
    * The next changes to push, at most `max` of them and `maxBytes` of encoded mutations, marked as being
    * sent so nothing merges into them meanwhile. A change too big to ever send stays here and holds back
    * the later changes to its row so their order holds; a page body like that is dropped once a newer body
-   * of the page waits behind it (the server can't have applied it: no request could carry it).
+   * of the page waits behind it (the server can't have applied it: no request could carry it). Changes `hold` picks
+   * (fitness, for a server that doesn't take them yet) stay here, and so do the later changes to their rows.
    */
-  takeBatch(max = 100, maxBytes = Infinity): OutboxEntry[] {
+  takeBatch(max = 100, maxBytes = Infinity, hold: (op: SyncOp) => boolean = () => false): OutboxEntry[] {
     return this.sqlite.transaction(() => {
       const rows = this.sqlite.prepare('SELECT * FROM outbox WHERE in_flight = 0 ORDER BY seq').all() as Raw[];
       const drop = this.sqlite.prepare('DELETE FROM outbox WHERE seq = ?');
@@ -97,6 +98,10 @@ export class Outbox {
       let bytes = 0;
       for (const [i, r] of rows.entries()) {
         if (held.has(r.entity_id)) continue;
+        if (hold(JSON.parse(r.payload) as SyncOp)) {
+          held.add(r.entity_id);
+          continue;
+        }
         const size = mutationBytes(r);
         if (size > maxBytes) {
           const body = r.op === 'page.setBody';
