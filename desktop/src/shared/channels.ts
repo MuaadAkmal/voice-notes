@@ -178,6 +178,11 @@ export type Reel = {
 };
 /** An Instagram account signed in to the Reels tab; `fetchedAt` is when its saved reels were last fetched in full. */
 export type ReelAccount = { id: string; username: string; fetchedAt: number | null };
+/** With its session: the partition the Instagram view uses, and whether Instagram still has it signed in. */
+export type ReelAccountView = ReelAccount & { partition: string; signedIn: boolean };
+/** How a fetch of saved reels ended (spec: Errors); `found` counts what it read before stopping. */
+export type ReelFetchKind = 'done' | 'signed-out' | 'checkpoint' | 'rate-limited' | 'offline' | 'error';
+export type ReelFetchResult = { kind: ReelFetchKind; found: number; summary: ImportSummary; username: string };
 export type ImportSummary = { added: number; sorted: number; toOther: number; alreadyHere: number; collections: string[] };
 /** A reel's video file, read from its public embed page: `none` when Instagram only offers it on Instagram (licensed music). */
 export type ReelVideo =
@@ -355,6 +360,10 @@ export const Ch = {
   ReelsImport: 'reels:import', // → ImportSummary, or null when the picker was cancelled
   ReelsVideo: 'reels:video', // shortcode → ReelVideo
   ReelsFeedOpen: 'reels:feed-open', // boolean: the feed is up, so the dashboard keeps running behind other windows
+  ReelsAccounts: 'reels:accounts', // → ReelAccountView[]
+  ReelsAddAccount: 'reels:add-account', // → ReelAccount, or null when the sign-in window was closed
+  ReelsSignOut: 'reels:sign-out', // account id
+  ReelsFetch: 'reels:fetch', // account id → ReelFetchResult
   UpdatesGet: 'updates:get', // → UpdateStatus
   UpdatesCheck: 'updates:check',
   UpdatesRestart: 'updates:restart', // → 'restarting' | 'busy' | 'not-ready'
@@ -380,6 +389,7 @@ export const Ch = {
   MicLevel: 'mic:level', // pill → main → dashboard: MicLevel
   PomodoroSessionsChanged: 'pomodoro:sessions-changed',
   ReelsChanged: 'reels:changed',
+  ReelsFetchProgress: 'reels:fetch-progress', // { accountId, found } while a fetch runs
   ReelThumb: 'reels:thumb', // { id, thumb, media }: a thumbnail landed (or the reel turned out gone)
   TranscriptionStatus: 'transcription:status', // StatusMap
   TranscriptionNeedWav: 'transcription:need-wav', // { requestId, bytes, mimeType } → answered on transcription:wav

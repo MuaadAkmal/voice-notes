@@ -28,6 +28,10 @@ import { OverlayMouse } from './overlay-mouse';
 import { AutoPause } from './media/auto-pause';
 import { registerImageProtocol, registerNoteProtocol, registerNoteScheme, registerReelThumbProtocol } from './protocol';
 import { createPosterSource } from './reels/poster';
+import { createInstagramAccounts, type InstagramSide } from './reels/instagram-accounts';
+import { createInstagramSide } from './reels/instagram-session';
+import { canAutoSort } from '../shared/reels/plan';
+import type { IgResponse } from '../shared/reels/instagram';
 import { ThumbQueue } from './reels/thumb-queue';
 import { createVideoSource } from './reels/video';
 import { REEL_VIDEO_URL_PATTERNS, VideoCache, withoutReferer } from './reels/video-cache';
@@ -1254,6 +1258,44 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     async (shortcode) => (reelVideoSource ? reelVideoSource.resolve(shortcode) : (reelTestVideos[shortcode] ?? { kind: 'none' })),
     () => Date.now(),
   );
+  // Instagram accounts (optional): real sign-in windows, or under test __voiceNotes.reels.instagram standing in.
+  const igTest = {
+    /** Who the next sign-ins sign in as (null: the window was closed). */
+    signIns: [] as ({ igUserId: string; username: string } | null)[],
+    /** Saved-posts pages per username, answered in order; other API paths answer an empty list. */
+    pages: {} as Record<string, IgResponse[]>,
+    /** Partitions Instagram has signed out. */
+    signedOut: new Set<string>(),
+    owners: new Map<string, string>(),
+  };
+  const testInstagram: InstagramSide = {
+    signIn: async (partition) => {
+      const who = igTest.signIns.shift() ?? null;
+      if (who) igTest.owners.set(partition, who.username);
+      return who;
+    },
+    signedIn: async (partition) => !igTest.signedOut.has(partition),
+    clear: async () => {},
+    client: (partition) => ({
+      get: async (p) => {
+        const queue = igTest.pages[igTest.owners.get(partition) ?? ''] ?? [];
+        return p.startsWith('/api/v1/feed/saved/posts/') && queue.length ? queue.shift()! : { status: 200, json: { items: [], more_available: false } };
+      },
+      close: () => {},
+    }),
+  };
+  const instagram = createInstagramAccounts({
+    store: store.reels,
+    side: testing ? testInstagram : createInstagramSide(() => dashboard),
+    newId: () => randomUUID(),
+    autoSort: () => settings.reelsAutoSort && canAutoSort(settings.lastPlan),
+    changed: () => toDashboard(Ch.ReelsChanged),
+    imported: () => reelThumbs?.kick(),
+    progress: (p) => toDashboardWith(Ch.ReelsFetchProgress, p),
+    // Between pages: a person scrolling, not a crawler.
+    wait: () => (testing ? Promise.resolve() : new Promise((r) => setTimeout(r, 1500 + Math.random() * 1500))),
+    now: () => Date.now(),
+  });
   // Under test the clock can be moved forward (__voiceNotes.reminders.setNow) to make a reminder due.
   let reminderNow = () => Date.now();
   const reminders = new RemindersService({
@@ -1460,6 +1502,7 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
     setFeedOpen: (open) => {
       if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.setBackgroundThrottling(!open);
     },
+    instagram,
   });
 
   app.on('before-quit', () => {
@@ -1523,6 +1566,8 @@ async function boot(root: string, profile: { userId: string; dir: string }, auth
         importFile: (p: string | null) => void (reelsTestFile = p),
         // What the feed's video lookup answers per shortcode (default: none, as for licensed music).
         videos: reelTestVideos,
+        // Instagram itself: signIns, pages (per username) and signedOut partitions.
+        instagram: igTest,
       },
       reminders: {
         fired: firedReminders,

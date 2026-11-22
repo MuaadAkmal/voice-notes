@@ -1,0 +1,117 @@
+import type { ImportSummary, ReelAccount, ReelAccountView, ReelFetchResult } from '../../shared/channels';
+import { fetchCollections, fetchSaved, type IgResponse } from '../../shared/reels/instagram';
+import type { ReelStore } from '../store/reel-store';
+
+/** Instagram itself, per session partition: real windows in the app (instagram-session.ts), a stand-in under test. */
+export type InstagramSide = {
+  /** Instagram's login page; who signed in, or null when the window was closed first. */
+  signIn(partition: string): Promise<{ igUserId: string; username: string } | null>;
+  signedIn(partition: string): Promise<boolean>;
+  clear(partition: string): Promise<void>;
+  /** Makes API requests the way instagram.com's own pages do, in this session. */
+  client(partition: string): { get(path: string): Promise<IgResponse>; close(): void };
+};
+
+type Deps = {
+  store: ReelStore;
+  side: InstagramSide;
+  newId(): string;
+  autoSort(): boolean;
+  changed(): void;
+  /** New reels came in: their thumbnails can start. */
+  imported(): void;
+  progress(p: { accountId: string; found: number }): void;
+  wait(): Promise<void>;
+  now(): number;
+};
+
+const empty = (): ImportSummary => ({ added: 0, sorted: 0, toOther: 0, alreadyHere: 0, collections: [] });
+
+/** The Reels tab's Instagram accounts: signing in and out, and fetching what each one saved. */
+export function createInstagramAccounts(d: Deps) {
+  const running = new Map<string, Promise<ReelFetchResult>>();
+
+  const run = async (account: ReelAccount, partition: string): Promise<ReelFetchResult> => {
+    const summary = empty();
+    let found = 0;
+    const client = d.side.client(partition);
+    try {
+      const incremental = account.fetchedAt !== null;
+      const outcome = await fetchSaved({
+        get: (p) => client.get(p),
+        wait: d.wait,
+        known: (codes) => d.store.allSavedBy(account.id, codes),
+        onPage: (posts) => {
+          const s = d.store.import(posts, new Map(), d.autoSort());
+          summary.added += s.added;
+          summary.sorted += s.sorted;
+          summary.toOther += s.toOther;
+          summary.alreadyHere += s.alreadyHere;
+          d.store.addSaves(account.id, posts.map((p) => p.shortcode));
+          found += posts.length;
+          d.changed();
+          if (s.added) d.imported();
+          d.progress({ accountId: account.id, found });
+        },
+        incremental,
+        now: d.now,
+      });
+      if (outcome.kind === 'done') {
+        // Collections on the first full fetch only: reading each one again every time would be many more requests.
+        if (!incremental) {
+          const collections = await fetchCollections((p) => client.get(p), d.wait);
+          d.store.addCollections(collections);
+          summary.collections = [...new Set([...collections.values()].flat())];
+        }
+        d.store.markFetched(account.id);
+        d.changed();
+      }
+      return { ...outcome, summary, username: account.username };
+    } finally {
+      client.close();
+    }
+  };
+
+  return {
+    async views(): Promise<ReelAccountView[]> {
+      return Promise.all(
+        d.store.accounts().map(async (a) => {
+          const partition = d.store.partitionOf(a.id)!;
+          return { ...a, partition, signedIn: await d.side.signedIn(partition) };
+        }),
+      );
+    },
+
+    async signIn(): Promise<ReelAccount | null> {
+      const partition = `persist:ig-${d.newId()}`;
+      const who = await d.side.signIn(partition);
+      if (!who) {
+        await d.side.clear(partition);
+        return null;
+      }
+      const { account, replacedPartition } = d.store.addAccount(who.igUserId, who.username, partition);
+      if (replacedPartition) await d.side.clear(replacedPartition);
+      d.changed();
+      return account;
+    },
+
+    async signOut(id: string): Promise<void> {
+      const partition = d.store.removeAccount(id);
+      if (partition) await d.side.clear(partition);
+      d.changed();
+    },
+
+    fetch(id: string): Promise<ReelFetchResult> {
+      const already = running.get(id);
+      if (already) return already;
+      const account = d.store.accounts().find((a) => a.id === id);
+      const partition = d.store.partitionOf(id);
+      if (!account || !partition) return Promise.reject(new Error('That Instagram account is no longer signed in here'));
+      const job = run(account, partition).finally(() => running.delete(id));
+      running.set(id, job);
+      return job;
+    },
+  };
+}
+
+export type InstagramAccounts = ReturnType<typeof createInstagramAccounts>;

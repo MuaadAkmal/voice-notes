@@ -59,6 +59,7 @@ import {
   ReelIdsSchema,
   ReelMoveSchema,
   ReelShortcodeSchema,
+  ReelAccountIdSchema,
   ReelReorderSchema,
   ReelUpdateCategorySchema,
   PomodoroDoneSchema,
@@ -94,6 +95,7 @@ import type { Secrets } from './transcription/secrets';
 import type { TranscriptionService } from './transcription/service';
 import type { WavBridge } from './transcription/wav-bridge';
 import type { RemindersService } from './reminders/service';
+import type { InstagramAccounts } from './reels/instagram-accounts';
 import { isReminder } from '../shared/reminder-command';
 
 type OverlayDeps = {
@@ -278,6 +280,8 @@ type DashboardDeps = {
   reelVideo: (shortcode: string) => Promise<ReelVideo>;
   /** While the reels feed is up, a covered or minimised dashboard isn't throttled, so the next reel still starts. */
   setFeedOpen: (open: boolean) => void;
+  /** Instagram accounts signed in to the Reels tab, and fetching what they saved. */
+  instagram: Pick<InstagramAccounts, 'views' | 'signIn' | 'signOut' | 'fetch'>;
   updates: Pick<UpdateService, 'status' | 'check' | 'restart'>;
   /** A new account's first-run screen: shown while get() is true. */
   onboarding: { get(): boolean; finish(): void; testMic(deviceId: string | null): MicTestResult };
@@ -367,6 +371,10 @@ export function registerDashboardIpc(d: DashboardDeps): void {
   });
   handle(Ch.ReelsVideo, ReelShortcodeSchema, (shortcode) => d.reelVideo(shortcode));
   handle(Ch.ReelsFeedOpen, z.boolean(), (open) => d.setFeedOpen(open));
+  handle(Ch.ReelsAccounts, none, () => d.instagram.views());
+  handle(Ch.ReelsAddAccount, none, () => d.instagram.signIn());
+  handle(Ch.ReelsSignOut, ReelAccountIdSchema, (id) => d.instagram.signOut(id));
+  handle(Ch.ReelsFetch, ReelAccountIdSchema, (id) => d.instagram.fetch(id));
   reelsEdit(Ch.ReelsSortOther, none, () => {
     if (!autoSortAllowed()) throw new Error('Auto-sort needs a Standard or Pro plan');
     return d.store.reels.sortOther();
