@@ -63,13 +63,20 @@ test('the Reels tab imports an export, adds a category and plays a reel', async 
   await expect(d.getByTestId('reel-tile')).toHaveCount(1);
   await d.getByRole('textbox', { name: 'Search reels' }).fill('');
 
-  // Open a reel: one with no video file (licensed music) says so and offers Instagram.
+  // Open a reel: one with no video file (licensed music) plays on Instagram's own page, logged out.
   await d.getByRole('button', { name: /^@coach_a/ }).click();
   const player = d.getByTestId('reel-player');
   await expect(player).toContainText('Leg day finisher');
   await expect(player).toContainText('#fitness');
-  await expect(player).toContainText('only plays on Instagram');
   await expect(player).toContainText('1 / 6');
+  const view = player.getByTestId('instagram-view');
+  await expect(view).toHaveAttribute('src', 'https://www.instagram.com/reel/GYM01/');
+  await expect(view).toHaveAttribute('partition', 'reels-web');
+  // Main's guard let it attach (it refuses anything but a reel page in an Instagram session).
+  await expect
+    .poll(() => t.app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview').length))
+    .toBe(1);
+  await expect(player.getByRole('button', { name: 'Sign in to Instagram (optional)' })).toBeVisible();
   await player.getByRole('button', { name: 'Open on Instagram' }).last().click();
   await expect
     .poll(() => t.app.evaluate(() => (globalThis as unknown as { __voiceNotes: { openedExternal: string[] } }).__voiceNotes.openedExternal))
@@ -159,4 +166,63 @@ test('selecting many reels moves them together; Esc ends selecting', async () =>
   await d.keyboard.press('Escape');
   await expect(bar).toHaveCount(0);
   await expect(d.getByRole('tab', { name: /^Other/ })).toContainText('3');
+});
+
+test('signed-in Instagram accounts fetch their saved reels; the picker shows each one’s; signing out keeps them', async () => {
+  t = await launch();
+  const d = t.dashboard;
+  await t.app.evaluate(() => {
+    const ig = (globalThis as unknown as { __voiceNotes: Record<string, any> }).__voiceNotes.reels.instagram; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const page = (codes: string[], more: boolean) => ({
+      status: 200,
+      json: {
+        items: codes.map((c) => ({ media: { code: c, product_type: 'clips', caption: { text: `${c} #fitness` }, user: { username: `by_${c.toLowerCase()}` } } })),
+        more_available: more,
+        next_max_id: more ? 'next' : undefined,
+      },
+    });
+    ig.signIns.push({ igUserId: '111', username: 'alice' }, { igUserId: '222', username: 'bob' });
+    ig.pages.alice = [page(['ALICE01', 'SHARED1'], true), page(['ALICE02'], false)];
+    ig.pages.bob = [page(['SHARED1', 'BOB0001'], false)];
+  });
+  await d.getByRole('button', { name: /^Reels/ }).click();
+  await d.getByRole('button', { name: 'Sign in to Instagram' }).first().click();
+  await expect(d.getByText('Signed in as @alice')).toBeVisible();
+  const picker = d.getByRole('button', { name: 'Instagram account' });
+  await expect(picker).toHaveText('@alice');
+
+  await d.getByRole('button', { name: 'Get saved reels' }).click();
+  await expect(d.getByText('@alice: Imported 3 new reels · 3 in Other')).toBeVisible();
+  await expect(d.getByTestId('reel-tile')).toHaveCount(3);
+
+  await picker.click();
+  await d.getByRole('menuitem', { name: 'Add Instagram account' }).click();
+  await expect(picker).toHaveText('@bob');
+  await d.getByRole('button', { name: 'Get saved reels' }).click();
+  await expect(d.getByText('@bob: Imported 1 new reel · 1 in Other · 1 already here')).toBeVisible();
+  await expect(d.getByTestId('reel-tile')).toHaveCount(2);
+  await expect(d.getByTestId('reels-counts')).toHaveText('2 saved reels · 0 categories');
+
+  await picker.click();
+  await d.getByRole('menuitem', { name: 'All accounts' }).click();
+  await expect(d.getByTestId('reel-tile')).toHaveCount(4);
+
+  // A licensed reel plays in the session of the account that saved it, with no sign-in button.
+  await d.getByRole('button', { name: /^@by_bob0001/ }).click();
+  const player = d.getByTestId('reel-player');
+  await expect(player.getByTestId('instagram-view')).toHaveAttribute('partition', /^persist:ig-/);
+  await expect(player.getByRole('button', { name: 'Sign in to Instagram (optional)' })).toHaveCount(0);
+  await d.keyboard.press('Escape');
+
+  await picker.click();
+  await d.getByRole('menuitem', { name: '@alice' }).click();
+  await expect(d.getByTestId('reel-tile')).toHaveCount(3);
+  await picker.click();
+  await d.getByRole('menuitem', { name: 'Sign out of @alice' }).click();
+  await d.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(picker).toHaveText('All accounts');
+  await expect(d.getByTestId('reel-tile')).toHaveCount(4);
+  await picker.click();
+  await expect(d.getByRole('menuitem', { name: '@alice' })).toHaveCount(0);
+  await expect(d.getByRole('menuitem', { name: '@bob' })).toHaveCount(1);
 });
