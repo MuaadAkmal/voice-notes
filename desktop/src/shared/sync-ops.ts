@@ -1,3 +1,4 @@
+import type { FitnessProfile, MealRow, PROFILE_ID, WaterRow, WeightRow } from './fitness/food';
 import type { Folder, Note, Page } from './channels';
 import { appendEntry, appendLine } from './learn-log';
 import { setTaskChecked } from './task-lines';
@@ -18,6 +19,7 @@ export type SyncedKey = (typeof SYNCED_KEYS)[number];
 type NoteFields = Partial<Pick<NoteRow, 'title' | 'folderId' | 'starred' | 'show' | 'transcript' | 'transcriptLang' | 'transcribedAt' | 'polishedAt' | 'updatedAt'>>;
 type PageFields = Partial<Pick<PageRow, 'title' | 'folderId' | 'starred' | 'updatedAt'>>;
 type FolderFields = Partial<Pick<FolderRow, 'name' | 'parentId' | 'updatedAt'>>;
+type MealFields = Partial<Omit<MealRow, 'id'>>;
 
 export type SyncOp =
   | { op: 'note.create'; id: string; row: NoteRow } // audio key: `${id}.webm`
@@ -34,6 +36,15 @@ export type SyncOp =
   | { op: 'folder.create'; id: string; row: FolderRow }
   | { op: 'folder.update'; id: string; fields: FolderFields }
   | { op: 'folder.delete'; id: string }
+  // Fitness (sent only to apps that ask for these kinds): last write wins per row, delete wins.
+  | { op: 'meal.create'; id: string; row: MealRow }
+  | { op: 'meal.update'; id: string; fields: MealFields }
+  | { op: 'meal.delete'; id: string }
+  | { op: 'water.create'; id: string; row: WaterRow }
+  | { op: 'water.delete'; id: string }
+  | { op: 'weight.create'; id: string; row: WeightRow }
+  | { op: 'weight.delete'; id: string }
+  | { op: 'fitness.set'; id: typeof PROFILE_ID; row: FitnessProfile } // the one profile, made or replaced
   | { op: 'prefs.set'; key: SyncedKey; value: unknown };
 
 export type RowOp = Exclude<SyncOp, { op: 'prefs.set' }>;
@@ -44,14 +55,22 @@ export function applyOp<T>(row: T | undefined, op: RowOp): T | undefined {
     case 'note.create':
     case 'page.create':
     case 'folder.create':
+    case 'meal.create':
+    case 'water.create':
+    case 'weight.create':
+    case 'fitness.set':
       return op.row as T;
     case 'note.delete':
     case 'page.delete':
     case 'folder.delete':
+    case 'meal.delete':
+    case 'water.delete':
+    case 'weight.delete':
       return undefined;
     case 'note.update':
     case 'page.update':
     case 'folder.update':
+    case 'meal.update':
       return row && { ...row, ...op.fields };
     case 'page.setBody':
       return row && ({ ...row, body: op.body, ...stamp(op.at) } as T);

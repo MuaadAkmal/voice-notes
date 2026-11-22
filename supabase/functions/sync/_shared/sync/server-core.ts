@@ -1,11 +1,11 @@
 import { isDescendant } from '../folders.ts';
 import { applyOp, type FolderRow, type PageRow, type RowOp, type SyncedKey, type SyncOp } from '../sync-ops.ts';
-import { type FileKind, PULL_PAGE_SIZE, type PullRequest, type PullResponse, type PushRequest, type PushResponse } from './protocol.ts';
+import { type Entity, type FileKind, LEGACY_ENTITIES, PULL_PAGE_SIZE, type PullRequest, type PullResponse, type PushRequest, type PushResponse } from './protocol.ts';
 
 // The sync server's rules for one account at a time, independent of where rows are kept: in memory
 // for the tests, in Postgres inside the Edge Function. Pure TypeScript (runs in Node and Deno).
 
-export type Entity = 'note' | 'page' | 'folder';
+export type { Entity };
 export type StoredRow = { entity: Entity; id: string; version: number; deleted: boolean; data: Record<string, unknown> };
 /** What happened to a page body, so a body edit based on an old version can be judged. */
 export type BodyEvent = { version: number; clientId: string; deviceName: string; op: RowOp };
@@ -29,7 +29,8 @@ export interface SyncTx {
 
 export interface SyncStore {
   transaction<T>(userId: string, fn: (tx: SyncTx) => Promise<T>): Promise<T>;
-  pullSince(userId: string, cursor: number, limit: number): Promise<PullResponse>;
+  /** Rows of these kinds only (and every pref) after `cursor`. */
+  pullSince(userId: string, cursor: number, limit: number, entities: readonly Entity[]): Promise<PullResponse>;
   /** Audio: its note row. Image: 'live' while a live page body references it (never 'deleted'). */
   fileOwner(userId: string, kind: FileKind, name: string): Promise<'live' | 'deleted' | 'none'>;
   /** Live notes' audio file names and the images live pages reference. */
@@ -60,7 +61,8 @@ export class SyncCore {
   }
 
   pull(userId: string, req: PullRequest): Promise<PullResponse> {
-    return this.store.pullSince(userId, req.cursor, PULL_PAGE_SIZE);
+    // An app that doesn't name its kinds is from before fitness: it gets only what it can store.
+    return this.store.pullSince(userId, req.cursor, PULL_PAGE_SIZE, req.entities ?? LEGACY_ENTITIES);
   }
 
   /** Applies one change and returns the version to ack it with. */
@@ -73,6 +75,10 @@ export class SyncCore {
     const entity = op.op.split('.')[0] as Entity;
     const current = await tx.getRow(entity, op.id);
 
+    if (op.op === 'fitness.set') {
+      // The one profile: made the first time, replaced after (a deleted one isn't a thing).
+      return this.save(tx, { entity, id: op.id, deleted: false, data: { ...op.row } });
+    }
     if (op.op.endsWith('.create')) {
       if (current) return current.version; // already here (or deleted: delete wins)
       const data = await this.place(tx, entity, op.id, { ...(op as { row: Record<string, unknown> }).row });
@@ -164,6 +170,7 @@ export class SyncCore {
 
   /** Points the row at live folders, and gives a clashing folder name a number. */
   private async place(tx: SyncTx, entity: Entity, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (entity !== 'note' && entity !== 'page' && entity !== 'folder') return data; // fitness rows live in no folder
     if (entity !== 'folder') return { ...data, folderId: await this.liveFolder(tx, (data.folderId as string | null) ?? null) };
     const parentId = await this.liveFolder(tx, (data.parentId as string | null) ?? null);
     const siblings = (await tx.liveFolders()).filter((f) => f.id !== id && f.parentId === parentId).map((f) => f.name.toLocaleLowerCase());

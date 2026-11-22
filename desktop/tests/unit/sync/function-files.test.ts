@@ -74,3 +74,20 @@ it('the functions carry exact copies of the shared code', () => {
     }
   }
 });
+
+// Type-only imports are erased when the function is bundled, so only imports that load at run time must be there.
+it('every relative import that loads at run time is a file that function carries', () => {
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts/sync-function-files.mjs')], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  });
+  for (const name of Object.keys(FUNCTIONS)) {
+    const out = path.join(ROOT, '../supabase/functions', name, '_shared');
+    const files = fs.readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
+    for (const f of files) {
+      const copy = fs.readFileSync(path.join(out, f), 'utf8');
+      for (const m of copy.matchAll(/^(?!import type|export type).*from\s+['"](\.{1,2}\/[^'"]+)['"]/gm)) {
+        expect(fs.existsSync(path.join(out, path.dirname(f), m[1])), `${name}: ${f} imports ${m[1]}`).toBe(true);
+      }
+    }
+  }
+});

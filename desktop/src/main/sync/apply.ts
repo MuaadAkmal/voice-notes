@@ -54,7 +54,9 @@ export function applyPull(store: NoteStore, res: PullResponse, onPrefs: (prefs: 
 
   sqlite.transaction(() => {
     for (const row of res.rows) {
-      const table = TABLE[row.entity];
+      // A kind this PC doesn't store is passed over (the server only sends the kinds a pull names).
+      if (!(row.entity in TABLE)) continue;
+      const table = TABLE[row.entity as keyof typeof TABLE];
       if (row.deleted) {
         const local = sqlite.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.id) as Record<string, unknown> | undefined;
         if (local && local.deleted_at == null) {

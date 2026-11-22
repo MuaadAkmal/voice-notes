@@ -15,6 +15,7 @@ import { TEST_USER, TestServer } from './reference-server';
 // pre-serialised JSON string through; postgres.js serialises it again).
 
 const MIGRATION = fs.readFileSync(path.resolve('../supabase/migrations', fs.readdirSync('../supabase/migrations').find((f) => f.endsWith('_sync_rows.sql'))!), 'utf8');
+const FITNESS = fs.readFileSync(path.resolve('../supabase/migrations', fs.readdirSync('../supabase/migrations').find((f) => f.endsWith('_sync_fitness.sql'))!), 'utf8');
 const PORT = 54_000 + Math.floor(Math.random() * 1000);
 
 let pg: PGlite;
@@ -26,6 +27,7 @@ beforeAll(async () => {
   await pg.exec(`create schema auth; create table auth.users (id uuid primary key);
     create role anon; create role authenticated; insert into auth.users values ('${TEST_USER}');`);
   await pg.exec(MIGRATION);
+  await pg.exec(FITNESS);
   socket = new PGLiteSocketServer({ db: pg, port: PORT, host: '127.0.0.1' });
   await socket.start();
   sql = postgres(`postgres://postgres@127.0.0.1:${PORT}/postgres`, { prepare: false, max: 1, onnotice: () => undefined });

@@ -1,3 +1,4 @@
+import type { FitnessProfile, MealRow, WaterRow, WeightRow } from '../fitness/food.ts';
 import type { FolderRow, NoteRow, PageRow, SyncedKey, SyncOp } from '../sync-ops.ts';
 
 // The wire contract between a PC and the sync server (the app, the Edge Function and the tests).
@@ -9,12 +10,22 @@ export type PushRequest = {
 };
 export type PushResponse = { acked: { id: string; version: number }[] };
 
-export type PullRequest = { clientId: string; cursor: number };
+/** What every app knows; a pull that doesn't name its kinds gets only these (apps from before fitness). */
+export const LEGACY_ENTITIES = ['note', 'page', 'folder'] as const;
+export const ALL_ENTITIES = [...LEGACY_ENTITIES, 'meal', 'water', 'weight', 'fitness'] as const;
+export type Entity = (typeof ALL_ENTITIES)[number];
+
+/** `entities`: the row kinds this app can store (absent: LEGACY_ENTITIES). */
+export type PullRequest = { clientId: string; cursor: number; entities?: Entity[] };
 
 export type ServerRow =
   | { entity: 'note'; id: string; version: number; deleted: boolean; data: NoteRow | null }
   | { entity: 'page'; id: string; version: number; deleted: boolean; data: PageRow | null }
-  | { entity: 'folder'; id: string; version: number; deleted: boolean; data: FolderRow | null };
+  | { entity: 'folder'; id: string; version: number; deleted: boolean; data: FolderRow | null }
+  | { entity: 'meal'; id: string; version: number; deleted: boolean; data: MealRow | null }
+  | { entity: 'water'; id: string; version: number; deleted: boolean; data: WaterRow | null }
+  | { entity: 'weight'; id: string; version: number; deleted: boolean; data: WeightRow | null }
+  | { entity: 'fitness'; id: string; version: number; deleted: boolean; data: FitnessProfile | null };
 
 export type PullPref = { key: SyncedKey; value: unknown; version: number };
 

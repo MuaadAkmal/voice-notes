@@ -130,18 +130,18 @@ export class PgStore implements SyncStore {
     });
   }
 
-  async pullSince(userId: string, cursor: number, limit: number): Promise<PullResponse> {
+  async pullSince(userId: string, cursor: number, limit: number, entities: readonly Entity[]): Promise<PullResponse> {
     type Item = { kind: 'row' | 'pref'; entity: Entity | null; id: string | null; version: number | string; deleted: boolean | null; data: Record<string, unknown> | null; key: SyncedKey | null; value: unknown };
     const items = await this.db.query<Item>(
       `select * from (
          select 'row' as kind, entity, id, version, deleted, case when deleted then null else data end as data,
                 null::text as key, null::jsonb as value
-           from public.sync_rows where user_id = $1 and version > $2
+           from public.sync_rows where user_id = $1 and version > $2 and entity = any($4::text[])
          union all
          select 'pref', null, null, version, null, null, key, value
            from public.sync_prefs where user_id = $1 and version > $2
        ) t order by version limit $3`,
-      [userId, cursor, limit + 1],
+      [userId, cursor, limit + 1, [...entities]],
     );
     const page = items.slice(0, limit);
     return {

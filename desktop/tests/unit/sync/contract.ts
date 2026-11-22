@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FolderRow, NoteRow, PageRow, SyncOp } from '../../../src/shared/sync-ops';
 import type { TestServer } from './reference-server';
+import { type FitnessProfile, type MealRow, PROFILE_ID } from '../../../src/shared/fitness/food';
+import { ALL_ENTITIES } from '../../../src/shared/sync/protocol';
 
 let seq = 0;
 const m = (op: SyncOp, baseVersion = 0) => ({ id: `m${++seq}`, op, baseVersion });
@@ -195,5 +197,52 @@ export function runContract(label: string, make: () => Promise<TestServer>, time
       const theirs = await s.liveFiles(OTHER);
       expect(theirs.audio.size + theirs.images.size + theirs.polished.size).toBe(0);
     });
+
+    it('old clients never see fitness rows; their cursor still moves past them, and prefs still come', async () => {
+      const s = await make();
+      await s.push({
+        ...A,
+        mutations: [
+          m({ op: 'meal.create', id: MEAL, row: meal(MEAL) }),
+          m({ op: 'page.create', id: 'p', row: page('p') }),
+          m({ op: 'water.create', id: WATER, row: { id: WATER, at: 1, ml: 250, updatedAt: 1 } }),
+          m({ op: 'prefs.set', key: 'customWords', value: ['Pixie'] }),
+        ],
+      });
+      const old = await s.pull({ clientId: 'B', cursor: 0 });
+      expect(old.rows.map((r) => r.entity)).toEqual(['page']);
+      expect(old.prefs.map((p) => p.key)).toEqual(['customWords']);
+      expect(old.hasMore).toBe(false);
+      const fresh = await s.pull({ clientId: 'B', cursor: 0, entities: [...ALL_ENTITIES] });
+      expect(fresh.rows.map((r) => r.entity)).toEqual(['meal', 'page', 'water']);
+    });
+
+    it('fitness.set keeps one profile: the last one sent', async () => {
+      const s = await make();
+      await s.push({ ...A, mutations: [m({ op: 'fitness.set', id: PROFILE_ID, row: profile(70) })] });
+      await s.push({ ...B, mutations: [m({ op: 'fitness.set', id: PROFILE_ID, row: profile(72) })] });
+      const rows = (await s.rows()).filter((r) => r.entity === 'fitness');
+      expect(rows).toHaveLength(1);
+      expect((rows[0].data as { heightCm: number }).heightCm).toBe(72);
+    });
+
+    it('a meal edit is last write wins, a delete wins over a later edit, and no fitness row gets a folder', async () => {
+      const s = await make();
+      await s.push({ ...A, mutations: [m({ op: 'meal.create', id: MEAL, row: meal(MEAL) })] });
+      await s.push({ ...B, mutations: [m({ op: 'meal.update', id: MEAL, fields: { kind: 'dinner', updatedAt: 2 } })] });
+      const edited = await s.row('meal', MEAL);
+      expect(edited!.data!.kind).toBe('dinner');
+      expect('folderId' in edited!.data!).toBe(false);
+      await s.push({ ...A, mutations: [m({ op: 'meal.delete', id: MEAL })] });
+      await s.push({ ...B, mutations: [m({ op: 'meal.update', id: MEAL, fields: { text: 'late', updatedAt: 3 } })] });
+      expect((await s.row('meal', MEAL))!.deleted).toBe(true);
+    });
   });
 }
+
+const MEAL = '33333333-3333-4333-8333-333333333333';
+const WATER = '44444444-4444-4444-8444-444444444444';
+const meal = (id: string): MealRow => ({ id, at: 1, kind: 'lunch', text: '2 rotis', status: 'pending', tries: 0, items: [], updatedAt: 1 });
+const profile = (heightCm: number): FitnessProfile => ({
+  sex: 'male', birthYear: 1996, heightCm, activity: 2, goal: 'maintain', targetKg: null, paceKgPerWeek: 0, glassMl: 250, targets: {}, updatedAt: 1,
+});

@@ -302,3 +302,34 @@ it('a name that only looks like a polished file is refused', async () => {
   const { call } = setup();
   expect((await call('files/download', { kind: 'audio', name: `${NOTE}xpolishedxmp3` })).status).toBe(400);
 });
+
+describe('fitness changes', () => {
+  const MEAL = '33333333-3333-4333-8333-333333333333';
+  const meal = { id: MEAL, at: 1, kind: 'lunch', text: '2 rotis', status: 'pending', tries: 0, items: [], updatedAt: 1 };
+  const profile = { sex: 'male', birthYear: 1996, heightCm: 175, activity: 2, goal: 'maintain', targetKg: null, paceKgPerWeek: 0, glassMl: 250, targets: {}, updatedAt: 1 };
+  let n = 0;
+  const one = (op: unknown) => push([{ id: `f${++n}`, op, baseVersion: 0 }]);
+
+  it('are accepted, and pulled back only by an app that names their kinds', async () => {
+    const { call } = setup();
+    expect((await call('push', one({ op: 'meal.create', id: MEAL, row: meal }))).status).toBe(200);
+    expect((await call('push', one({ op: 'meal.update', id: MEAL, fields: { kind: 'dinner', items: [], status: 'counted', tries: 1, updatedAt: 2 } }))).status).toBe(200);
+    expect((await call('push', one({ op: 'fitness.set', id: 'profile', row: profile }))).status).toBe(200);
+    const old = await (await call('pull', { clientId: 'B', cursor: 0 })).json();
+    expect(old.rows).toEqual([]);
+    const fresh = await (await call('pull', { clientId: 'B', cursor: 0, entities: ['note', 'page', 'folder', 'meal', 'water', 'weight', 'fitness'] })).json();
+    expect(fresh.rows.map((r: { entity: string }) => r.entity).sort()).toEqual(['fitness', 'meal']);
+  });
+
+  it('need their fields, never change ids, keep the one profile id, and an unknown kind in a pull is 400', async () => {
+    const { call } = setup();
+    expect((await call('push', one({ op: 'meal.create', id: MEAL, row: { ...meal, text: 5 } }))).status).toBe(400);
+    expect((await call('push', one({ op: 'meal.create', id: MEAL, row: { ...meal, id: 'other' } }))).status).toBe(400);
+    expect((await call('push', one({ op: 'meal.update', id: MEAL, fields: { id: 'other' } }))).status).toBe(400);
+    expect((await call('push', one({ op: 'water.create', id: 'w', row: { id: 'w', at: 1, updatedAt: 1 } }))).status).toBe(400); // no ml
+    expect((await call('push', one({ op: 'fitness.set', id: 'someone', row: profile }))).status).toBe(400);
+    expect((await call('push', one({ op: 'fitness.set', id: 'profile', row: { ...profile, heightCm: 'tall' } }))).status).toBe(400);
+    expect((await call('pull', { clientId: 'B', cursor: 0, entities: ['note', 'secrets'] })).status).toBe(400);
+    expect((await call('pull', { clientId: 'B', cursor: 0, entities: 'note' })).status).toBe(400);
+  });
+});

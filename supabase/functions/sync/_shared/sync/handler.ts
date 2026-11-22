@@ -1,7 +1,7 @@
 import { SYNCED_KEYS, type SyncOp } from '../sync-ops.ts';
 import { IMAGE_FILE_RE } from '../page-images.ts';
 import type { FileRules } from './file-rules.ts';
-import { AUDIO_FILE_RE, type DownloadRequest, MAX_REQUEST_BYTES, POLISHED_FILE_RE, PUSH_MAX_MUTATIONS, type PullRequest, type PushRequest, type StorageResponse, type UploadRequest } from './protocol.ts';
+import { ALL_ENTITIES, AUDIO_FILE_RE, type DownloadRequest, type Entity, MAX_REQUEST_BYTES, POLISHED_FILE_RE, PUSH_MAX_MUTATIONS, type PullRequest, type PushRequest, type StorageResponse, type UploadRequest } from './protocol.ts';
 import type { SyncCore } from './server-core.ts';
 
 // The `sync` Edge Function's request handling, kept free of Deno so it is unit-tested in Node.
@@ -121,7 +121,10 @@ function need(ok: boolean, what: string): asserts ok {
 
 function readPull(b: unknown): PullRequest {
   need(isObject(b) && str(b.clientId, 100) && count(b.cursor), 'pull');
-  return { clientId: b.clientId as string, cursor: b.cursor as number };
+  const kinds = b.entities;
+  // Absent: an app from before fitness. Present: only kinds the server knows.
+  need(kinds === undefined || (Array.isArray(kinds) && kinds.length <= ALL_ENTITIES.length && kinds.every((k) => (ALL_ENTITIES as readonly unknown[]).includes(k))), 'entities');
+  return { clientId: b.clientId as string, cursor: b.cursor as number, ...(kinds === undefined ? {} : { entities: kinds as Entity[] }) };
 }
 
 const fileName = (kind: unknown, name: unknown) =>
@@ -157,6 +160,7 @@ const UPDATABLE: Record<string, readonly string[]> = {
   'note.update': ['title', 'folderId', 'starred', 'show', 'transcript', 'transcriptLang', 'transcribedAt', 'polishedAt', 'updatedAt'],
   'page.update': ['title', 'folderId', 'starred', 'updatedAt'],
   'folder.update': ['name', 'parentId', 'updatedAt'],
+  'meal.update': ['at', 'kind', 'text', 'status', 'tries', 'items', 'updatedAt'],
 };
 
 /** The fields a created row must have. */
@@ -164,12 +168,17 @@ const REQUIRED: Record<string, Record<string, 'string' | 'number' | 'boolean'>> 
   'note.create': { title: 'string', createdAt: 'number', updatedAt: 'number' },
   'page.create': { title: 'string', body: 'string', createdAt: 'number', updatedAt: 'number' },
   'folder.create': { name: 'string', createdAt: 'number', updatedAt: 'number' },
+  'meal.create': { at: 'number', kind: 'string', text: 'string', status: 'string', tries: 'number', updatedAt: 'number' },
+  'water.create': { at: 'number', ml: 'number', updatedAt: 'number' },
+  'weight.create': { at: 'number', kg: 'number', updatedAt: 'number' },
+  'fitness.set': { sex: 'string', birthYear: 'number', heightCm: 'number', activity: 'number', goal: 'string', paceKgPerWeek: 'number', glassMl: 'number', updatedAt: 'number' },
 };
 
 const ROW_OPS = new Set([
   'note.create', 'note.update', 'note.delete',
   'page.create', 'page.update', 'page.setBody', 'page.append', 'page.appendLine', 'page.setTask', 'page.delete',
   'folder.create', 'folder.update', 'folder.delete',
+  'meal.create', 'meal.update', 'meal.delete', 'water.create', 'water.delete', 'weight.create', 'weight.delete', 'fitness.set',
 ]);
 
 function readOp(o: unknown): SyncOp {
@@ -181,17 +190,23 @@ function readOp(o: unknown): SyncOp {
   need(ROW_OPS.has(o.op) && str(o.id), `change ${o.op}`);
   const at = o.at === undefined || count(o.at);
   switch (o.op) {
+    case 'fitness.set':
     case 'note.create':
     case 'page.create':
-    case 'folder.create': {
+    case 'folder.create':
+    case 'meal.create':
+    case 'water.create':
+    case 'weight.create': {
       const row = o.row;
-      need(isObject(row) && row.id === o.id, 'row');
+      // The profile is one row per account; its body carries no id.
+      need(isObject(row) && (o.op === 'fitness.set' ? o.id === 'profile' : row.id === o.id), 'row');
       for (const [field, type] of Object.entries(REQUIRED[o.op])) need(typeof (row as Record<string, unknown>)[field] === type, `row.${field}`);
       break;
     }
     case 'note.update':
     case 'page.update':
-    case 'folder.update': {
+    case 'folder.update':
+    case 'meal.update': {
       const fields = o.fields;
       need(isObject(fields), 'fields');
       for (const k of Object.keys(fields as object)) need(UPDATABLE[o.op].includes(k), `field ${k}`);

@@ -42,11 +42,11 @@ export class MemoryStore implements SyncStore {
     return run;
   }
 
-  async pullSince(userId: string, cursor: number, limit: number): Promise<PullResponse> {
+  async pullSince(userId: string, cursor: number, limit: number, entities: readonly Entity[]): Promise<PullResponse> {
     const a = this.account(userId);
     type Item = { version: number; row?: ServerRow; pref?: PullResponse['prefs'][number] };
     const items: Item[] = [
-      ...[...a.rows.values()].filter((s) => s.version > cursor).map((s) => ({ version: s.version, row: toServerRow(s) })),
+      ...[...a.rows.values()].filter((s) => s.version > cursor && entities.includes(s.entity)).map((s) => ({ version: s.version, row: toServerRow(s) })),
       ...[...a.prefs].filter(([, p]) => p.version > cursor).map(([k, p]) => ({ version: p.version, pref: { key: k, ...p } })),
     ].sort((x, y) => x.version - y.version);
     const page = items.slice(0, limit);
