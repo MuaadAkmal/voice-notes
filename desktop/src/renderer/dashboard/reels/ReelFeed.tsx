@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, BookmarkX, ChevronDown, ChevronUp, ExternalLink, FilePlus, FileText, Loader2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, BookmarkX, ChevronDown, ChevronUp, ExternalLink, FilePlus, FileText, Loader2, Play, Repeat, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -13,6 +13,7 @@ import { InstagramView, type InstagramViewHandle } from './InstagramView';
 const api = window.dashboardApi;
 const MUTED_KEY = 'reels.muted';
 const SPEED_KEY = 'reels.speed';
+const LOOP_KEY = 'reels.loop';
 // One wheel gesture (a notch, or a trackpad swipe's burst of events) moves one reel.
 const WHEEL_STEP = 30;
 const WHEEL_LOCK_MS = 450;
@@ -61,9 +62,18 @@ const readStoredSpeed = () => {
   }
 };
 
+const readLoop = () => {
+  try {
+    return localStorage.getItem(LOOP_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Instagram-style feed: one reel per screen, the wheel or arrow keys step through them, and a reel that ends
- * starts the next (passing over ones deleted from Instagram); licensed-music reels play on Instagram's own page.
+ * starts the next by default (passing over ones deleted from Instagram), or repeats in loop mode.
+ * Licensed-music reels play on Instagram's own page.
  * It keeps playing behind other windows.
  */
 export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpenExternal, onUnsave, onTranscribe, onMakePage, madePages, onOpenPage, onWatched, working, onClose, accounts, onSignIn }: Props) {
@@ -73,6 +83,7 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
   const [videos, setVideos] = useState<Record<string, ReelVideo | 'loading'>>({});
   const [arrivedBy, setArrivedBy] = useState<'auto' | 'user'>('user');
   const [muted, setMuted] = useState(readMuted);
+  const [loop, setLoop] = useState(readLoop);
   // 1×, 1.5× or 2×, for every reel (remembered for next time).
   const [speed, setSpeed] = useState(readStoredSpeed);
   const [paused, setPaused] = useState(false);
@@ -161,6 +172,18 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
       return next;
     });
   }, []);
+  const toggleLoop = () => {
+    const next = !loop;
+    setLoop(next);
+    if (next && videoRef.current?.ended) {
+      void videoRef.current.play().catch(() => undefined);
+    }
+    try {
+      localStorage.setItem(LOOP_KEY, next ? '1' : '0');
+    } catch {
+      // The playback mode still works without storage.
+    }
+  };
   // The reel playing now takes a new speed at once; the next ones as they load.
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = speed;
@@ -223,6 +246,7 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                       active={i === at}
                       video={videos[r.shortcode]}
                       muted={muted}
+                      loop={loop}
                       rate={speed}
                       failed={failed === r.id}
                       videoRef={i === at ? videoRef : undefined}
@@ -253,6 +277,17 @@ export function ReelFeed({ reels, activeId, onActive, categories, onMove, onOpen
                 <div className="h-full bg-white" style={{ width: `${progress * 100}%` }} />
               </div>
               <div className="absolute right-3 top-3 flex gap-2">
+                <button
+                  type="button"
+                  aria-label="Loop video"
+                  aria-pressed={loop}
+                  title={loop ? 'Switch to auto-scroll' : 'Loop this reel'}
+                  onClick={toggleLoop}
+                  className={cn('flex h-10 items-center gap-2 rounded-full px-3 text-sm font-medium hover:bg-black/70 hover:text-white', loop ? 'bg-white text-black' : 'bg-black/50 text-white')}
+                >
+                  {loop ? <Repeat className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  {loop ? 'Loop' : 'Auto-scroll'}
+                </button>
                 <button
                   type="button"
                   aria-label={`Playback speed ${speed}×`}
@@ -394,6 +429,7 @@ function Stage({
   active,
   video,
   muted,
+  loop,
   rate,
   failed,
   videoRef,
@@ -413,6 +449,7 @@ function Stage({
   active: boolean;
   video: ReelVideo | 'loading' | undefined;
   muted: boolean;
+  loop: boolean;
   rate: number;
   failed: boolean;
   videoRef?: React.Ref<HTMLVideoElement>;
@@ -454,6 +491,7 @@ function Stage({
           autoPlay
           playsInline
           muted={muted}
+          loop={loop}
           onLoadedMetadata={(e) => (e.currentTarget.playbackRate = rate)}
           onClick={onToggle}
           onEnded={onEnded}
@@ -471,6 +509,7 @@ function Stage({
           shortcode={reel.shortcode}
           partition={partition}
           muted={muted}
+          loop={loop}
           rate={rate}
           onEnded={onEnded}
           onPlayState={onPlayState}
