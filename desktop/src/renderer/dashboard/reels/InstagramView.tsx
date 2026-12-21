@@ -8,6 +8,7 @@ const MAIN_VIDEO = `[...document.querySelectorAll('video')].sort((a, b) => b.cli
 const READ = `(() => { const v = ${MAIN_VIDEO}; return v ? { t: v.currentTime, d: v.duration || 0, paused: v.paused, ended: v.ended } : null; })()`;
 const PLAY = `(() => { const v = ${MAIN_VIDEO}; if (v) v.play().catch(() => {}); })()`;
 const PAUSE = `(() => { const v = ${MAIN_VIDEO}; if (v) v.pause(); })()`;
+const REPLAY = `(() => { const v = ${MAIN_VIDEO}; if (v && v.ended) { v.currentTime = 0; v.play().catch(() => {}); } })()`;
 // Set on every poll: Instagram's page may put a new <video> in, or set its speed back.
 const RATE = (rate: number) => `(() => { const v = ${MAIN_VIDEO}; if (v && v.playbackRate !== ${rate}) v.playbackRate = ${rate}; })()`;
 
@@ -20,6 +21,7 @@ type Props = {
   shortcode: string;
   partition: string;
   muted: boolean;
+  loop: boolean;
   /** Playback speed (1, 1.5 or 2). */
   rate: number;
   onEnded: () => void;
@@ -30,17 +32,17 @@ type Props = {
 
 /**
  * A licensed-music reel on Instagram's own reel page (main allows only that page, in an Instagram session). A clear
- * layer over it keeps the wheel, keys and clicks with the feed; Instagram loops reels, so a loop counts as the end.
+ * layer over it keeps the wheel, keys and clicks with the feed; Instagram's loops count as the end in auto-scroll mode.
  */
 export const InstagramView = forwardRef<InstagramViewHandle, Props>(function InstagramView(
-  { shortcode, partition, muted, rate, onEnded, onPlayState, onProgress, onToggle },
+  { shortcode, partition, muted, loop, rate, onEnded, onPlayState, onProgress, onToggle },
   handle,
 ) {
   const ref = useRef<Webview | null>(null);
   const [ready, setReady] = useState(false);
   const paused = useRef(false);
-  const latest = useRef({ onEnded, onPlayState, onProgress, rate });
-  latest.current = { onEnded, onPlayState, onProgress, rate };
+  const latest = useRef({ onEnded, onPlayState, onProgress, rate, loop });
+  latest.current = { onEnded, onPlayState, onProgress, rate, loop };
 
   const run = (code: string) => (ref.current && ready ? ref.current.executeJavaScript(code).catch(() => null) : Promise.resolve(null));
   useImperativeHandle(handle, () => ({ toggle: () => void run(paused.current ? PLAY : PAUSE) }), [ready]);
@@ -63,14 +65,18 @@ export const InstagramView = forwardRef<InstagramViewHandle, Props>(function Ins
     let done = false;
     const timer = setInterval(async () => {
       const s = (await run(READ)) as State;
-      if (!s || done) return;
+      if (!s) return;
+      if (latest.current.loop) done = false;
+      if (done) return;
       void run(RATE(latest.current.rate));
       if (s.paused !== paused.current) {
         paused.current = s.paused;
         latest.current.onPlayState(s.paused);
       }
       if (s.d) latest.current.onProgress(Math.min(1, s.t / s.d));
-      if (s.ended || loopedBack(last, s.t, s.d)) {
+      if (latest.current.loop) {
+        if (s.ended) void run(REPLAY);
+      } else if (s.ended || loopedBack(last, s.t, s.d)) {
         done = true;
         latest.current.onEnded();
       }
